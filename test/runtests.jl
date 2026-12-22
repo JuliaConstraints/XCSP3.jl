@@ -1,7 +1,5 @@
 using XCSP3
 using Test
-using Aqua
-using JET
 using TestItemRunner
 import z3_jll
 include("coverage_evidence.jl")
@@ -26,26 +24,36 @@ include("coverage_evidence.jl")
 # In _solve_real_branch, inconsistent input rows produce a false constant
 # during projection before the final objective bounds are inspected.
 # The failing check_pair callback in the row normalization test must never run.
+
+# LLVM and the compiled solver methods otherwise exhaust a 32-bit address space.
+function run_group(file)
+    path = joinpath(@__DIR__, file)
+    if Sys.WORD_SIZE == 64
+        include(path)
+    else
+        project = dirname(Base.active_project())
+        coverage = Base.JLOptions().code_coverage == 0 ? String[] : ["--code-coverage=user"]
+        check = """
+            using Test
+            result = @testset "Isolated tests" begin
+                include(only(ARGS))
+            end
+            counts = Test.get_test_counts(result)
+            @test counts.broken + counts.cumulative_broken == 0
+            """
+        run(`$(Base.julia_cmd()) --startup-file=no --project=$project $coverage -e $check $path`)
+    end
+end
+
 results = @testset "XCSP3 complete suite" begin
     @test Base.get_extension(XCSP3, :XCSP3Z3Ext) !== nothing
-    include("core_workloads.jl")
-    include("core_validation.jl")
-    include("xml_boundaries.jl")
-    include("set_channels.jl")
-    include("discrete_boundaries.jl")
-    include("real_boundaries.jl")
-    include("weighted_boundaries.jl")
-    include("smt_boundaries.jl")
-    include("proof_boundaries.jl")
-    include("propagation_boundaries.jl")
-    include("integer_boundaries.jl")
-    include("z3_protocol.jl")
-    include("cpe_semantic.jl")
-    include("cpe_sets.jl")
-    include("cpe_sets_core.jl")
-    include("cpe_boundaries.jl")
-    if !isnothing(Base.find_package("CBLS"))
-        include("core_cpe.jl")
+    if Sys.WORD_SIZE == 32
+        @sync begin
+            @async run_group("boundaries.jl")
+            @async run_group("quality.jl")
+        end
+    else
+        run_group("boundaries.jl")
     end
     @testset "Core registry evidence" begin
         cases, passed = CoverageEvidence.replay_core()
@@ -90,19 +98,8 @@ results = @testset "XCSP3 complete suite" begin
                 @test_throws ArgumentError XCSP3._valued_scope(text, layouts, domains)
             end
         end
-        @testset "Code quality (Aqua.jl)" begin
-            Aqua.test_all(XCSP3)
-        end
-        @testset "Code linting (JET.jl)" begin
-            if pkgversion(JET) < v"0.12"
-                JET.test_package(XCSP3; target_defined_modules = true)
-            else
-                JET.test_package(XCSP3; target_modules = (XCSP3,))
-            end
-        end
-        @testset "Colocated package tests" begin
-            @run_package_tests
-        end
+        Sys.WORD_SIZE == 64 && run_group("quality.jl")
+        run_group("colocated.jl")
         @testset "Registry evidence distinguishes operations and solver profiles" begin
             entries = coverage_registry().entries
             cases = CoverageEvidence.CASES

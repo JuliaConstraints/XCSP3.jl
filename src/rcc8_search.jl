@@ -118,7 +118,7 @@ end
 function _rcc8_source_domains(plan)
     n = length(plan.names)
     domains = fill(_RCC8_ANY, n, n)
-    for i in 1:n
+    for i in axes(domains, 1)
         domains[i, i] = _RCC8_EQ
     end
     for (i, j, allowed) in plan.restrictions

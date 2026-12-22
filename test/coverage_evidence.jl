@@ -1113,7 +1113,7 @@ function replay_core(; root=pkgdir(XCSP3), z3=false)
             end
             name = "$(e.family) / $(e.variant)"
             haskey(selected, name) && error("Duplicate Core witness: $name")
-            selected[name] = (file, name)
+            selected[name] = case_id((; file, test=name))
             push!(cases, (; file, test=name, forms=((e.family, e.variant),), operations, profiles))
         end
         run = @testset "$file" begin
@@ -1141,7 +1141,7 @@ function replay_projections!(cases, passed)
             occursin(r"^(jump|moi)_", String(profile)) || continue
             test = "$(c.family) / $(c.variant) / $profile"
             haskey(selected, test) && error("Duplicate projection witness $test")
-            selected[test] = (file, test)
+            selected[test] = case_id((; file, test))
             push!(cases, (; file, test, forms=((c.family, c.variant),),
                 operations=(), profiles=(profile,)))
         end
