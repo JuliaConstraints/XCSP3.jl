@@ -1,0 +1,20 @@
+[deps]
+ConstraintProgrammingExtensions = "b65d079e-ed98-51d9-b0db-edee61a5c5f8"
+JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
+MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
+BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
+Chairmarks = "0ca39b1e-fe0b-4e98-acfc-b1656634c4de"
+XCSP3 = "bb10fa4c-83a6-4385-9a0a-8a86edc06950"
+PerfChecker = "6309bf6b-a531-4b08-891e-8ee981e5c424"
+
+[sources]
+XCSP3 = {path = ".."}
+
+[compat]
+ConstraintProgrammingExtensions = "0.8"
+JuMP = "1"
+MathOptInterface = "1"
+BenchmarkTools = "1"
+Chairmarks = "1"
+PerfChecker = "1.2"
+julia = "1.12"

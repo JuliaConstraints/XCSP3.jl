@@ -15,7 +15,7 @@ jobs:
   test:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
       actions: write
       contents: read
@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - 'lts'
+          - "1.12"
           - '1'
           - 'pre'
         os:
@@ -34,6 +34,10 @@ jobs:
           - x64
           - x86
         exclude:
+          # Julia 1.14-rc1 has no 32-bit Windows binary.
+          - os: windows-latest
+            arch: x86
+            version: pre
           - os: macOS-latest
             arch: x86
     steps:
@@ -43,6 +47,12 @@ jobs:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
       - uses: julia-actions/cache@v2
+      # JET 0.13.7 expects Int32 offsets, but Julia 1.14-rc1 passes UInt32.
+      # Use the legacy lowering frontend for this job and keep the full JET suite.
+      - name: Select compatible lowering for prerelease Julia on 32-bit hosts
+        if: matrix.arch == 'x86' && matrix.version == 'pre'
+        shell: bash
+        run: echo "JULIA_USE_FLISP_LOWERING=true" >> "$GITHUB_ENV"
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
       - uses: julia-actions/julia-processcoverage@v1
@@ -51,3 +61,36 @@ jobs:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+  core-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.13.4'
+      - uses: julia-actions/cache@v2
+      - name: Check core workloads and allocation budgets
+        shell: julia --startup-file=no --threads=1 --project=. {0}
+        run: |
+          using Pkg
+          Pkg.instantiate()
+          using Test, XCSP3
+          for name in ("core_workloads", "core_variants", "core_proofs", "core_allocations", "variant_allocations")
+              include(abspath("test", name * ".jl"))
+          end
+  z3-tests:
+    env:
+      JULIA_LOAD_PATH: "@:@stdlib"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      - name: Verify the base installation without Z3
+        run: julia --startup-file=no --threads=1 .ci/without_z3.jl
+      - name: Run all test items with the optional Z3 extension
+        run: julia --startup-file=no --threads=1 .ci/z3_tests.jl
