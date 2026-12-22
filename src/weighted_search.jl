@@ -1867,7 +1867,7 @@ end
         </instantiation>
         """
     optimum = parse_solution(report(n+2, n+3); instance = model)
-    @test verify_solution(model, optimum; optimality_budget = 20).optimality === :unverified
+    @test verify_solution(model, optimum; optimality_budget = 20, time_limit_sec = 60).optimality === :unverified
     @test verify_solution(model, optimum; smt_optimality = true, max_steps = 0).optimality === :budget_exceeded
     @test verify_solution(model, optimum; smt_optimality = true, time_limit_sec = 0).optimality === :budget_exceeded
     @test_throws ArgumentError verify_solution(model, optimum; smt_optimality = true, max_steps = -1)

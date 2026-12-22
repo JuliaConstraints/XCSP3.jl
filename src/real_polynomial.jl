@@ -6981,7 +6981,7 @@ end
         @test solved.status === :optimal && solved.optimality_proven && solved.bound_proven
         @test solved.assignment["y"] == solved.objective_value == solved.objective_bound == bound
         @test verify_real_solution(source, solved.assignment).feasible
-        @test !verify_real_solution(source, merge(solved.assignment, Dict("y" => bound - 1//10^17))).feasible
+        @test !verify_real_solution(source, merge(solved.assignment, Dict("y" => bound - 1//big(10)^17))).feasible
     end
 end
 

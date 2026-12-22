@@ -113,7 +113,7 @@ function XCSP3._with_affine_integer_query(f, started, seconds, max_steps)
     expired = Ref(false)
     # Each query also retains the native Int32 millisecond cap. Only two finite
     # scalar queries use this runner, so their combined maximum bounds the timer.
-    delay = clamp(seconds - (time_ns() - started) / 1e9, 0.0, 2 * typemax(Int32) / 1000)
+    delay = clamp(seconds - (time_ns() - started) / 1e9, 0.0, 2.0 * typemax(Int32) / 1000)
     watchdog = Timer(delay) do _
         expired[] = true
         process_running(process) && kill(process, Base.SIGKILL)

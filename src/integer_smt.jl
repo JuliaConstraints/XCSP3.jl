@@ -5055,7 +5055,8 @@ end
             entry = coverage_entry(family, variant)
             @test entry.verify_assignment && :z3_exact_nonlinear_integer in entry.execution_profiles
         end
-        origin = big(typemax(Int)) + 11
+        # Keep the nonlinear SMT input identical on 32- and 64-bit hosts.
+        origin = big(typemax(Int64)) + 11
         source = """
             <instance format="XCSP3" type="COP"><variables>
               <var id="x">$origin..+infinity</var><var id="y">2..+infinity</var>
@@ -5162,7 +5163,7 @@ end
     using XCSP3
     begin
         import z3_jll
-        origin = big(typemax(Int)) + 23
+        origin = big(typemax(Int64)) + 23
         function fixture(expression, target)
             parse_instance("""
                 <instance format="XCSP3" type="FCSP"><variables>
@@ -5216,7 +5217,7 @@ end
     using XCSP3
     begin
         import z3_jll
-        origin = big(typemax(Int)) + 19
+        origin = big(typemax(Int64)) + 19
         source = """
             <instance format="XCSP3" type="FCSP"><variables>
               <var id="x">$origin..+infinity</var><var id="y">0 2 4 9</var>
@@ -5322,7 +5323,7 @@ end
 @testitem "XCSP3 certifies powers with fixed exponents and infinite FCSP domains" tags=[:integer_smt, :fuzzy, :negative_constant_powers_on_unbounded_domains, :fixed_radicals_with_variable_denominators] begin
     begin
         import z3_jll
-        n = big(typemax(Int)) + 31
+        n = big(typemax(Int64)) + 31
         function fixture(domain, degree)
             parse_instance("""
                 <instance format="XCSP3" type="FCSP"><variables>
