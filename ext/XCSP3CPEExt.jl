@@ -5,6 +5,25 @@ import ConstraintProgrammingExtensions as CPE
 import MathOptInterface as MOI
 
 const MOIU = MOI.Utilities
+const MOIB = MOI.Bridges
+const MOIBC = MOIB.Constraint
+
+# Provisional exact-XCSP3 semantic carriers. These sets depend only on
+# MathOptInterface; they live here so the extension runs on the public
+# ConstraintProgrammingExtensions 0.8.0 line from General.
+include("cpe/sets_xcsp3.jl")
+include("cpe/sets_xcsp3_core.jl")
+include("cpe/semantic.jl")
+
+# Eight XCSP3 bridges. Registration is explicit through
+# XCSP3.register_cpe_bridges!; loading the extension activates nothing.
+include("cpe/bridges/xcsp3_instantiation.jl")
+include("cpe/bridges/xcsp3_comparison.jl")
+include("cpe/bridges/xcsp3_slide.jl")
+include("cpe/bridges/xcsp3_cardinality.jl")
+include("cpe/bridges/xcsp3_distribute.jl")
+include("cpe/bridges/xcsp3_table.jl")
+include("cpe/bridges/register.jl")
 
 include("cpe/arguments.jl")
 include("cpe/core.jl")
@@ -30,6 +49,10 @@ Build a `MOI.Utilities.UniversalFallback` model with native CPE sets. The
 returned `variables` maps expanded XCSP3 names to MOI indices and `constraints`
 contains one constraint index per source constraint. Finite integer domains are
 enumerated without floating-point conversion and share `max_domain_values`.
+
+Constraint sets are the XCSP3 carriers defined by this extension. Register the
+eight XCSP3 bridges explicitly with `XCSP3.register_cpe_bridges!` when the
+target model needs them lowered.
 """
 function XCSP3.cpe_model(instance::XCSP3.Instance; max_domain_values::Integer=100_000)
     max_domain_values >= 0 || throw(ArgumentError("max_domain_values must be nonnegative"))

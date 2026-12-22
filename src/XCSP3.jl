@@ -24,7 +24,8 @@ export write_instance, generate_framework_instance
 export variable_annotations, filtering_annotations, search_annotations
 export bind_adhoc
 export xml_to_json, json_to_xml, write_instance_json, parse_instance_json
-export semantic_id, validate_core_constraint, write_core_constraints
+export semantic_id, semantic_variant, semantic_version, validate_core_constraint, write_core_constraints
+export cpe_bridge_families, register_cpe_bridges!
 export satisfies_circuit, satisfies_extension, coverage_registry, coverage_entry
 export prepare_language_constraint, satisfies_language_constraint
 export IntegerSolution, DiscreteSolution, FuzzySolution, parse_solution, write_solution, validate_solution,

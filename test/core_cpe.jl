@@ -2,6 +2,8 @@ using Test, XCSP3, ConstraintProgrammingExtensions, MathOptInterface, CBLS
 
 const CPE = ConstraintProgrammingExtensions
 const MOI = MathOptInterface
+const XCSP3CPE = Base.get_extension(XCSP3, :XCSP3CPEExt)
+const CBLSXCSP3 = Base.get_extension(CBLS, :CBLSXCSP3Ext)
 
 include(joinpath(@__DIR__, "..", "perf", "variant_cases.jl"))
 
@@ -23,8 +25,8 @@ include(joinpath(@__DIR__, "..", "perf", "variant_cases.jl"))
             index = only(built.constraints)
             set = MOI.get(built.model, MOI.ConstraintSet(), index)
             function_ = MOI.get(built.model, MOI.ConstraintFunction(), index)
-            @test set isa Union{CPE.XCSP3Core,CPE.XCSP3Cardinality}
-            @test CPE.semantic_id(set) == constraint.semantic
+            @test set isa Union{XCSP3CPE.XCSP3Core,XCSP3CPE.XCSP3Cardinality}
+            @test XCSP3.semantic_id(set) == constraint.semantic
             @test function_ isa MOI.VectorOfVariables
             @test length(function_.variables) == MOI.dimension(set)
 
@@ -33,7 +35,7 @@ include(joinpath(@__DIR__, "..", "perf", "variant_cases.jl"))
             @test MOI.is_valid(target, mapping[index])
             names = Dict(index => name for (name, index) in built.variables)
             witness = [case.assignment[names[variable]] for variable in function_.variables]
-            implicit_precedence = set isa CPE.XCSP3Core{:precedence} &&
+            implicit_precedence = set isa XCSP3CPE.XCSP3Core{:precedence} &&
                 !haskey(set.arguments, :values)
             if implicit_precedence
                 for variable in MOI.get(built.model, MOI.ListOfVariableIndices())
@@ -45,15 +47,11 @@ include(joinpath(@__DIR__, "..", "perf", "variant_cases.jl"))
                 MOI.optimize!(target)
                 @test MOI.get(target, MOI.ResultCount()) == 1
             else
-                @test iszero(CBLS._xcsp3_evaluator(set)(witness))
+                @test iszero(CBLSXCSP3._xcsp3_evaluator(set)(witness))
             end
         end
     end
 end
-
-# Coverage diagnostics: the header of _cpe_comparison_arguments! records
-# hits with --inline=no on Julia 1.13.5. See test/runtests.jl.
-include("cpe_boundaries.jl")
 
 # Exercise the joint extension in environments that supply JuMP as well.
 if !isnothing(Base.find_package("JuMP"))

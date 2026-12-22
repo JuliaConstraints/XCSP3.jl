@@ -34,14 +34,8 @@ jobs:
           project = TOML.parsefile("Project.toml")
           @assert VersionNumber(project["version"]) == v"1.0.0"
           # Test against the matching release sources before registry publication.
-          packages = [Pkg.PackageSpec(path=pwd())]
-          for name in split("ConstraintProgrammingExtensions")
-              dir = joinpath(ENV["RUNNER_TEMP"], name)
-              url = "https://github.com/JuliaConstraints/$name.jl.git"
-              run(`git clone --quiet --depth=1 --branch feature-github-sync-v1 $url $dir`)
-              metadata = TOML.parsefile(joinpath(dir, "Project.toml"))
-              @assert metadata["name"] == name && metadata["version"] == (name == "ConstraintProgrammingExtensions" ? "0.8.1" : "1.0.0")
-              push!(packages, Pkg.PackageSpec(path=dir))
-          end
-          Pkg.develop(packages)
+          Pkg.develop(PackageSpec(path=pwd()))
+          # Test against the public ConstraintProgrammingExtensions 0.8.0 from
+          # General; no clone of the CPE repository is used.
+          Pkg.add(PackageSpec(name="ConstraintProgrammingExtensions", version="0.8.0"))
           Pkg.test(project["name"]; coverage=true)

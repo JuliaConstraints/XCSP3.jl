@@ -24,7 +24,8 @@ XCSP3CPEExt = ["ConstraintProgrammingExtensions", "MathOptInterface"]
 XCSP3Z3Ext = "z3_jll"
 
 [compat]
-ConstraintProgrammingExtensions = "0.8.1"
+HiGHS = "1"
+ConstraintProgrammingExtensions = "0.8"
 JuMP = "1"
 MathOptInterface = "1"
 Aqua = "0.8"
@@ -41,11 +42,15 @@ julia = "1.12"
 z3_jll = "5.4"
 
 [extras]
+JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
+HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+ConstraintProgrammingExtensions = "b65d079e-ed98-51d9-b0db-edee61a5c5f8"
+MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
 JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 z3_jll = "1bc4e1ec-7839-5212-8f2f-0d16b7bd09bc"
 
 [targets]
-test = ["Aqua", "JET", "Test", "TestItemRunner", "z3_jll"]
+test = ["Aqua", "JET", "Test", "TestItemRunner", "z3_jll", "ConstraintProgrammingExtensions", "MathOptInterface", "JuMP", "HiGHS" ]

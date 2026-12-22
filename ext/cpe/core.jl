@@ -4,7 +4,7 @@ function _cpe_cardinality_block!(binder, values, occurrences::Bool)
         for name in references
             push!(binder.scope, binder.variables[name])
         end
-        return CPE.XCSP3Variables(length(values))
+        return XCSP3Variables(length(values))
     end
     any(name -> name !== nothing, references) &&
         throw(ArgumentError("cardinality blocks cannot mix constants and variables"))
@@ -12,9 +12,9 @@ function _cpe_cardinality_block!(binder, values, occurrences::Bool)
         converted = map(values) do value
             value isa Tuple{<:Integer,<:Integer} ? (first(value):last(value)) : value
         end
-        return CPE.XCSP3Constants(converted)
+        return XCSP3Constants(converted)
     end
-    return CPE.XCSP3Constants(values)
+    return XCSP3Constants(values)
 end
 
 function _cpe_cardinality!(binder, arguments)
@@ -28,7 +28,7 @@ function _cpe_cardinality!(binder, arguments)
     end
     values = _cpe_cardinality_block!(binder, arguments.values, false)
     occurs = _cpe_cardinality_block!(binder, arguments.occurs, true)
-    return CPE.XCSP3Cardinality(length(arguments.list);
+    return XCSP3Cardinality(length(arguments.list);
         values, occurs, closed=get(arguments, :closed, false))
 end
 
@@ -245,7 +245,7 @@ function _cpe_build_set!(binder, constraint)
     family = constraint.semantic
     family === :cardinality && return _cpe_cardinality!(binder, constraint.arguments)
     arguments = _cpe_core_arguments!(binder, constraint)
-    return CPE.XCSP3Core{family}(_cpe_dimension(binder); arguments...)
+    return XCSP3Core{family}(_cpe_dimension(binder); arguments...)
 end
 
 function _cpe_add_constraint!(model, variables, constraint)

@@ -568,8 +568,10 @@ are undefined, and the hull of an empty set is empty.
 
 For finite integer models, load MathOptInterface to use `XCSP3.moi_model`
 or JuMP to use `XCSP3.jump_model`. For integer satisfaction problems, load
-ConstraintProgrammingExtensions to use `XCSP3.cpe_model`. Each builder
-returns a model without running an optimizer. Set variables are supported
+ConstraintProgrammingExtensions to use `XCSP3.cpe_model`; the extension carries
+the XCSP3 sets and eight bridges, registered explicitly with
+`XCSP3.register_cpe_bridges!`. Each builder returns a model without running an
+optimizer. Set variables are supported
 by native verification and are outside the scope of these builders.
 
 See [Optional interfaces](docs/src/extensions.md) for executable examples,

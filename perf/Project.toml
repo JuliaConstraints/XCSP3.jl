@@ -11,7 +11,7 @@ PerfChecker = "6309bf6b-a531-4b08-891e-8ee981e5c424"
 XCSP3 = {path = ".."}
 
 [compat]
-ConstraintProgrammingExtensions = "0.8.1"
+ConstraintProgrammingExtensions = "0.8"
 JuMP = "1"
 MathOptInterface = "1"
 BenchmarkTools = "1"

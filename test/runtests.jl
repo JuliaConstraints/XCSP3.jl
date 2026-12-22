@@ -40,6 +40,13 @@ results = @testset "XCSP3 complete suite" begin
     include("propagation_boundaries.jl")
     include("integer_boundaries.jl")
     include("z3_protocol.jl")
+    include("cpe_semantic.jl")
+    include("cpe_sets.jl")
+    include("cpe_sets_core.jl")
+    include("cpe_boundaries.jl")
+    if !isnothing(Base.find_package("CBLS"))
+        include("core_cpe.jl")
+    end
     @testset "Core registry evidence" begin
         cases, passed = CoverageEvidence.replay_core()
         entries = coverage_registry().entries

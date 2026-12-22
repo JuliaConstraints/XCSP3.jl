@@ -211,9 +211,36 @@ with four fields:
   exactly from its declared finite domain, without floating-point conversion.
 - `constraints` — one `MOI.ConstraintIndex` per source constraint, in source
   order. Each pairs a `MOI.VectorOfVariables` function over the constraint
-  scope with a `CPE.XCSP3Core{family}` set, or `CPE.XCSP3Cardinality` for
-  `cardinality`. Inspect them through these returned indices.
+  scope with an `XCSP3Core{family}` set carried by `XCSP3CPEExt`, or
+  `XCSP3Cardinality` for `cardinality`. Inspect them through these returned
+  indices. The carriers live in the extension itself, so the builder runs on
+  the public ConstraintProgrammingExtensions 0.8.0 line from General.
 - `profile` — `:cpe`.
+
+## CPE bridges
+
+`XCSP3CPEExt` also carries eight XCSP3 bridges — Instantiation, AllEqual,
+AllDifferent, Slide, Cardinality, Distribute, Table and ShortTable — that lower
+the carriers onto ConstraintProgrammingExtensions and MathOptInterface sets.
+Loading the extension registers nothing: activation is always explicit through
+`XCSP3.register_cpe_bridges!` on a bridged model that accepts
+`MOI.Bridges.add_bridge`.
+
+```julia
+using MathOptInterface, ConstraintProgrammingExtensions
+const MOI = MathOptInterface
+
+model = MOI.Bridges.LazyBridgeOptimizer(MOI.Utilities.Model{Float64}())
+XCSP3.register_cpe_bridges!(model)                    # all eight families
+XCSP3.register_cpe_bridges!(model; families=:table)   # one family
+XCSP3.register_cpe_bridges!(model; families=(:table, :short_table))
+@assert XCSP3.cpe_bridge_families() == (:instantiation, :all_equal, :all_different,
+    :slide, :cardinality, :distribute, :table, :short_table)
+```
+
+Consumers reach the carriers and their semantic identities through stable
+entry points — `XCSP3.semantic_id`, `XCSP3.semantic_variant` and
+`XCSP3.semantic_version` — instead of depending on extension load order.
 
 `cpe_model` does not lower objectives and refuses instances that declare
 them. `max_domain_values` bounds the total number of enumerated domain

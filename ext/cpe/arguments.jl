@@ -20,14 +20,14 @@ function _cpe_position_index!(binder, name)
     return index
 end
 
-_cpe_position!(binder, name) = CPE.XCSP3Position(_cpe_position_index!(binder, name))
+_cpe_position!(binder, name) = XCSP3Position(_cpe_position_index!(binder, name))
 _cpe_argument!(binder, value) = value
 _cpe_argument!(binder, value::AbstractString) = _cpe_position!(binder, value)
 _cpe_argument!(binder, value::XCSP3.ExpressionLiteral) = value.value
 _cpe_argument!(binder, value::XCSP3.ExpressionReference) = _cpe_position!(binder, value.name)
 function _cpe_argument!(binder, value::XCSP3.ExpressionCall)
     arguments = map(operand -> _cpe_argument!(binder, operand), value.operands)
-    return CPE.XCSP3Expression(value.operator, arguments...)
+    return XCSP3Expression(value.operator, arguments...)
 end
 _cpe_argument!(binder, values::Tuple) = map(value -> _cpe_argument!(binder, value), values)
 _cpe_argument!(binder, values::NamedTuple) = map(value -> _cpe_argument!(binder, value), values)
@@ -36,7 +36,7 @@ _cpe_argument!(binder, values::AbstractArray) = map(value -> _cpe_argument!(bind
 function _cpe_list!(binder, values::AbstractVector)
     if !isempty(values) && all(value -> _cpe_reference(binder, value) !== nothing, values)
         indices = Int[_cpe_position_index!(binder, _cpe_reference(binder, value)) for value in values]
-        return CPE.XCSP3Positions(indices)
+        return XCSP3Positions(indices)
     end
     return _cpe_argument!(binder, values)
 end
@@ -57,7 +57,7 @@ function _cpe_matrix!(binder, rows; schedule::Bool=false)
         for i in eachindex(raw)
             indices[i] = _cpe_position_index!(binder, _cpe_reference(binder, raw[i]))
         end
-        return CPE.XCSP3Positions(indices)
+        return XCSP3Positions(indices)
     end
     return map(value -> _cpe_argument!(binder, value), raw)
 end
@@ -66,22 +66,22 @@ function _cpe_condition_operand!(binder, operator, target)
     if operator in (:in, :notin)
         if target isa Tuple && length(target) == 2
             lower, upper = promote(target...)
-            return CPE.XCSP3Interval(lower, upper)
+            return XCSP3Interval(lower, upper)
         elseif target isa AbstractSet
-            return CPE.XCSP3ValueSet(target)
+            return XCSP3ValueSet(target)
         elseif target isa AbstractVector
-            return CPE.XCSP3ValueSet(Set(target))
+            return XCSP3ValueSet(Set(target))
         end
     end
     return _cpe_argument!(binder, target)
 end
 function _cpe_condition!(binder, condition)
     operand = _cpe_condition_operand!(binder, condition.operator, condition.target)
-    return CPE.XCSP3Condition(condition.operator, operand)
+    return XCSP3Condition(condition.operator, operand)
 end
 
 _cpe_literal(value) = value
-_cpe_literal(::Nothing) = CPE.XCSP3Star()
+_cpe_literal(::Nothing) = XCSP3Star()
 _cpe_instantiation_values(values) = map(_cpe_literal, values)
 function _cpe_extension_tuples(entries)
     return map(entries) do row
