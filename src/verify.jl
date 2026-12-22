@@ -420,7 +420,7 @@ end
         candidate = parse_solution(result(values); instance = model)
         @test solution_assignment(candidate) == expected
         @test parse_solution(write_solution(candidate); instance = model) == candidate
-        @test verify_solution(model, candidate; optimality_budget = 100) ==
+        @test verify_solution(model, candidate; optimality_budget = 100, time_limit_sec = 60) ==
             (; feasible = true, objective_value = cost, cost_matches = true, optimality = :unverified)
         @test verify_integer_assignment(model, expected)
         @test verify_integer_assignment(model, expected; objective_value = cost)
@@ -453,7 +453,7 @@ end
         "<objectives combination=\"lexico\"><minimize>x</minimize><maximize>b[9]</maximize></objectives>"))
     @test verify_integer_assignment(combined, expected; objective_value = [huge, 6])
     @test !verify_integer_assignment(combined, expected; objective_value = [huge, 5])
-    @test_throws ArgumentError solve_integer(source)
+    @test_throws ArgumentError solve_integer(source; time_limit_sec = 60)
 
     begin
         import z3_jll
