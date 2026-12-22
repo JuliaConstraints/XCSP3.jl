@@ -20,10 +20,13 @@ XML Structure:
 </regular>
 ```
 
-The constraint defines a deterministic finite automaton (DFA) where:
+This constructor defines a deterministic finite automaton (DFA) where:
 - transitions: list of triples (start_state, value, end_state)
 - start: initial state
 - final: list of accepting states
+
+XCSP3 also permits nondeterministic automata, represented by the XML parser as
+typed `CoreConstraint` values.
 
 Example:
 ```julia
@@ -49,6 +52,16 @@ struct RegularConstraint{T} <: AbstractConstraint
     transitions::Vector{Tuple{String, Int, String}}  # (start_state, value, end_state)
     start::String  # Start state
     final::Vector{String}  # Final states
+
+    function RegularConstraint{T}(
+            id::String,
+            variables::Vector{T},
+            transitions::Vector{Tuple{String, Int, String}},
+            start::String,
+            final::Vector{String},
+        ) where {T}
+        return new{T}(id, variables, transitions, start, final)
+    end
 end
 
 """

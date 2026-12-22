@@ -1,26 +1,51 @@
 name = "XCSP3"
 uuid = "bb10fa4c-83a6-4385-9a0a-8a86edc06950"
+version = "1.0.0"
 authors = ["Jean-François BAFFIER (@Azzaare)"]
-version = "0.0.1"
 
 [deps]
 DataStructures = "864edb3b-99cc-5e75-8d2d-829cb0a9cfe8"
 EzXML = "8f5d6c58-4d21-5cfd-889c-e3ad7ee6a615"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
+XZ_jll = "ffd25f8a-64ca-5728-b0f7-c24cf3aae800"
+
+[weakdeps]
+ConstraintProgrammingExtensions = "b65d079e-ed98-51d9-b0db-edee61a5c5f8"
+JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
+MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
+z3_jll = "1bc4e1ec-7839-5212-8f2f-0d16b7bd09bc"
+
+[extensions]
+XCSP3MOIExt = "MathOptInterface"
+XCSP3JuMPExt = ["JuMP", "MathOptInterface"]
+XCSP3CPEExt = ["ConstraintProgrammingExtensions", "MathOptInterface"]
+XCSP3Z3Ext = "z3_jll"
 
 [compat]
+ConstraintProgrammingExtensions = "0.8.1"
+JuMP = "1"
+MathOptInterface = "1"
 Aqua = "0.8"
-DataStructures = "0.18"
+DataStructures = "0.18, 0.19"
 EzXML = "1"
-JET = "0.9"
+JET = "0.9, 0.10, 0.11, 0.12, 0.13"
+JSON = "1.13.4"
+Random = "1"
 Test = "1"
+TestItemRunner = "1"
 TestItems = "1"
-julia = "1.10"
+XZ_jll = "5.8.3"
+julia = "1.12"
+z3_jll = "5.4"
 
 [extras]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
+z3_jll = "1bc4e1ec-7839-5212-8f2f-0d16b7bd09bc"
 
 [targets]
-test = ["Aqua", "JET", "Test"]
+test = ["Aqua", "JET", "Test", "TestItemRunner", "z3_jll"]
