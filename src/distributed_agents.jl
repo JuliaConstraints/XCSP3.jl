@@ -40,7 +40,8 @@ function _distributed_agents(instance, names, scopes, layouts)
     length(scopes) == length(instance.constraints) || throw(ArgumentError("missing XCSP3 constraint scopes"))
     source = _instance_metadata(instance, "source")
     section = _instance_section(source, "agents")
-    !isnothing(section) && isempty(section.text) &&
+    isnothing(section) && throw(ArgumentError("missing XCSP3 agents section"))
+    isempty(section.text) &&
         count(child -> child.tag == "agents", source.children) == 1 ||
         throw(ArgumentError("XCSP3 distributed instances require one agents section"))
     modes = ("varsModel" => "bijection", "ctrsModel" => "TKC", "commModel" => "scope")
@@ -162,12 +163,14 @@ function _distributed_route(predecessors, origin, destination)
     return reverse!(route)
 end
 
+const _DistributedFactor = NamedTuple{(:agent, :routes), Tuple{Union{Nothing,Int}, Dict{String,Vector{Int}}}}
+
 function _distributed_factors(agents, scopes)
     owner = Dict(name => index for (index, agent) in enumerate(agents) for name in agent.variables)
     predecessors = Dict{Int,Vector{Int}}()
     return map(enumerate(scopes)) do (index, scope)
         routes = Dict{String,Vector{Int}}()
-        isempty(scope) && return (; agent = nothing, routes)
+        isempty(scope) && return _DistributedFactor((nothing, routes))
         starts = unique(owner[name] for name in scope)
         for origin in starts
             get!(predecessors, origin) do
@@ -183,7 +186,7 @@ function _distributed_factors(agents, scopes)
             origin = owner[name]
             routes[name] = _distributed_route(predecessors[origin], origin, agent)
         end
-        return (; agent, routes)
+        return _DistributedFactor((agent, routes))
     end
 end
 
@@ -634,4 +637,22 @@ end
     @test !verify_distributed_solution(padded, expected, result.states)
     @test !verify_distributed_solution(padded, merge(expected, Dict("enabled" => nothing)), states)
     @test !verify_distributed_solution(padded, Dict("enabled" => 1, "x" => "red"), states)
+end
+
+@testitem "XCSP3 distributed factors keep a uniform agent shape" tags=[:distributed] begin
+    using XCSP3
+
+    agents = [
+        XCSP3._DistributedAgent("a1", ["x"], [1, 2], Dict{Int,XCSP3._RealNumber}()),
+        XCSP3._DistributedAgent("a2", ["y"], [3], Dict{Int,XCSP3._RealNumber}()),
+    ]
+    factors = XCSP3._distributed_factors(agents, [String[], ["x"], ["y"]])
+    @test length(factors) == 3
+    @test eltype(factors) == NamedTuple{(:agent, :routes),Tuple{Union{Nothing,Int},Dict{String,Vector{Int}}}}
+    @test factors[1].agent === nothing
+    @test isempty(factors[1].routes)
+    @test factors[2].agent == 1
+    @test factors[2].routes == Dict("x" => [1])
+    @test factors[3].agent == 2
+    @test factors[3].routes == Dict("y" => [2])
 end

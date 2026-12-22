@@ -42,9 +42,11 @@ function _integer_model_domains(::Type{D}, instance, layouts, max_variables; all
         end
         (source isa VariableArray || (allow_unbounded && _is_concrete_generic_integer(source, "array"))) ||
             throw(ArgumentError("XCSP3 search requires declared finite integer domains"))
-        layout = get(layouts, variable.id, nothing)
+        layout = get(layouts, variable.id) do
+            throw(ArgumentError("missing array layout for $(variable.id)"))
+        end
         source_layout = layouts[source.id]
-        !isnothing(layout) && layout.dimensions == source_layout.dimensions ||
+        layout.dimensions == source_layout.dimensions ||
             throw(ArgumentError("array alias shape differs from its target"))
         count = prod(big, layout.dimensions)
         count <= remaining || throw(ArgumentError("XCSP3 variable budget exceeded"))

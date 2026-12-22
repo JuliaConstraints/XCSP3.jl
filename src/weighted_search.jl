@@ -158,7 +158,15 @@ function _weighted_source_hard(source::ExtensionConstraint, layouts, domains, ro
     return _weighted_parse_hard(xml, layouts, domains, rows_left; kwargs...)
 end
 
-_weighted_source_hard(source::Union{IntensionConstraint,RegularConstraint,MDDConstraint}, layouts, domains,
+# A bare intension has no reification, windows or domain-specific preparation.
+function _weighted_source_hard(source::IntensionConstraint, layouts, domains, rows_left=nothing;
+        max_grammar_work = _DEFAULT_GRAMMAR_WORK)
+    constraint = CoreConstraint(source)
+    _validate_expression(constraint.arguments.expression)
+    return constraint
+end
+
+_weighted_source_hard(source::Union{RegularConstraint,MDDConstraint}, layouts, domains,
     rows_left=nothing; kwargs...) = _weighted_hard(CoreConstraint(source), layouts, domains, rows_left; kwargs...)
 _weighted_source_hard(source, layouts, domains, rows_left=nothing; kwargs...) =
     _weighted_hard(source, layouts, domains, rows_left; kwargs...)
@@ -216,7 +224,7 @@ function _valued_unary(scope, groups, fallback::T, domain, rows_left) where {T}
         push!(merged, (lower, upper, cost, group))
     end
     if domain isa _UnboundedSolutionDomain
-        lowers = first.(merged)
+        lowers = _ValuedBound[first(entry) for entry in merged]
         lower_precedes(left, right) = !isnothing(right) && (isnothing(left) || left < right)
         evaluate = assignment -> begin
             value = _assigned_integer(assignment, scope)
@@ -1884,4 +1892,24 @@ end
                 (; feasible = true, objective_value = n+4, cost_matches = true, optimality = :refuted)
         end
     end
+end
+
+@testitem "XCSP3 valued unary lowers accept open bounds over unbounded domains" tags=[:solution, :weighted] begin
+    using XCSP3
+
+    interval(lo, hi) = Tuple{XCSP3._IntegerEndpoint,XCSP3._IntegerEndpoint}[(lo, hi)]
+    domain = XCSP3._UnboundedSolutionDomain([interval(nothing, big(-3)); interval(big(5), nothing)])
+    groups = Tuple{String,BigInt}[("-infinity..-3", big(2)), ("5..+infinity", big(4))]
+    table = XCSP3._valued_unary("x", groups, big(7), domain, Ref(100))
+    @test table isa XCSP3._ValuedUnary
+    @test table.intervals == [(nothing, big(-3), big(2), 1), (big(5), nothing, big(4), 2)]
+    @test table.fallback == big(7)
+    for (value, cost) in ((big(-10), big(2)), (big(-3), big(2)), (big(0), big(7)),
+        (big(4), big(7)), (big(5), big(4)), (big(100), big(4)))
+        @test table.evaluate(Dict("x" => value)) == cost
+    end
+    all_open = XCSP3._valued_unary("x", Tuple{String,BigInt}[("-infinity..+infinity", big(3))], big(7),
+        XCSP3._UnboundedSolutionDomain(interval(nothing, nothing)), Ref(100))
+    @test all_open.evaluate(Dict("x" => big(-100))) == big(3)
+    @test all_open.evaluate(Dict("x" => big(100))) == big(3)
 end

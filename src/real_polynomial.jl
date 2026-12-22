@@ -1711,7 +1711,7 @@ function _polynomial_real_counting(element, semantic, slots, guards, layouts, re
         values = unique(_counting_atom.(_counting_tokens(children[2].text, layouts)))
         isempty(values) && throw(ArgumentError("XCSP3 real count requires tracked values"))
         widemul(length(list), length(values)) <= guards.limit || guards.on_limit(:row_limit)
-        _smt_integer_count(scalar.(list), scalar.(values), guards.check_time)
+        _smt_integer_count(map(scalar, list), map(scalar, values), guards.check_time)
     elseif length(children) == 3
         excluded = unique(_exact_real.(_tokens(children[2].text)))
         isempty(excluded) && throw(ArgumentError("XCSP3 real nValues requires a nonempty exception list"))
@@ -2099,31 +2099,45 @@ function _polynomial_real_cumulative(element, slots, guards, layouts, references
     all(condition -> condition.operator in _RELATIONAL_OPERATORS, conditions) ||
         throw(ArgumentError("XCSP3 real cumulative requires a scalar comparison"))
     2 * big(count)^2 * length(conditions) <= guards.limit || guards.on_limit(:row_limit)
-    arguments = (; origins, lengths, heights)
-    if indexed
-        length(conditions) >= 2 || throw(ArgumentError("XCSP3 real cumulative requires at least two indexed resources"))
-        machines = _parsed_scalar_list(children[end - 1].text, layouts)
-        !isnothing(machines) && length(machines) == count &&
-            all(name -> haskey(slots.integer_domains, name), machines) ||
-            throw(ArgumentError("XCSP3 real cumulative requires one integer machine variable per task"))
-        start_index = _parse_integer_literal(get(condition_node.attributes, "startIndex", "0"))
-        arguments = (; arguments..., machines, conditions, start_index)
-    else
-        arguments = (; arguments..., condition=only(conditions))
-    end
-    if has_ends
-        ends = _parsed_scalar_list(children[3].text, layouts)
-        !isnothing(ends) && length(ends) == count ||
-            throw(DimensionMismatch("XCSP3 real cumulative requires one named end per task"))
-        arguments = (; arguments..., ends)
-    end
     function scalar(value::AbstractString)
         isnothing(references) || push!(references, value)
         return _polynomial_scalar(String(value), slots, guards)
     end
     scalar(value::Integer) = _polynomial_numeral(value)
     # Loads are constant between events over real time as well as integer time.
-    return _smt_integer_cumulative(arguments, scalar, guards.check_time)
+    # One concrete argument shape per branch keeps the callee field types precise.
+    if indexed
+        length(conditions) >= 2 || throw(ArgumentError("XCSP3 real cumulative requires at least two indexed resources"))
+        machines = _parsed_scalar_list(children[end - 1].text, layouts)
+        isnothing(machines) &&
+            throw(ArgumentError("XCSP3 real cumulative requires one integer machine variable per task"))
+        length(machines) == count &&
+            all(name -> haskey(slots.integer_domains, name), machines) ||
+            throw(ArgumentError("XCSP3 real cumulative requires one integer machine variable per task"))
+        start_index = _parse_integer_literal(get(condition_node.attributes, "startIndex", "0"))
+        if has_ends
+            ends = _parsed_scalar_list(children[3].text, layouts)
+            isnothing(ends) &&
+                throw(DimensionMismatch("XCSP3 real cumulative requires one named end per task"))
+            length(ends) == count ||
+                throw(DimensionMismatch("XCSP3 real cumulative requires one named end per task"))
+            return _smt_integer_cumulative((; origins, lengths, heights, machines, conditions, start_index, ends),
+                scalar, guards.check_time)
+        end
+        return _smt_integer_cumulative((; origins, lengths, heights, machines, conditions, start_index),
+            scalar, guards.check_time)
+    end
+    condition = only(conditions)
+    if has_ends
+        ends = _parsed_scalar_list(children[3].text, layouts)
+        isnothing(ends) &&
+            throw(DimensionMismatch("XCSP3 real cumulative requires one named end per task"))
+        length(ends) == count ||
+            throw(DimensionMismatch("XCSP3 real cumulative requires one named end per task"))
+        return _smt_integer_cumulative((; origins, lengths, heights, condition, ends),
+            scalar, guards.check_time)
+    end
+    return _smt_integer_cumulative((; origins, lengths, heights, condition), scalar, guards.check_time)
 end
 
 function _polynomial_packing_scalar(value, slots, guards, references)
@@ -2206,10 +2220,71 @@ function _polynomial_real_knapsack(element, slots, guards, layouts, references)
         condition = _counting_condition(condition_node.text)
         condition.operator in _RELATIONAL_OPERATORS ||
             throw(ArgumentError("XCSP3 real knapsack requires scalar comparisons"))
-        terms = ["(* $quantity $(scalar(coefficient)))" for (quantity, coefficient) in zip(quantities, tokens)]
+        terms = String[]
+        sizehint!(terms, count)
+        for (quantity, coefficient) in zip(quantities, tokens)
+            push!(terms, "(* $quantity $(scalar(coefficient)))")
+        end
         return _polynomial_compare(condition.operator, (_smt_integer_total(terms), scalar(condition.target)))
     end
     return _polynomial_connective("and", rules)
+end
+
+@testitem "XCSP3 real cumulative and knapsack keep exact certificates across argument shapes" tags=[:real_polynomial] begin
+    begin
+        import z3_jll
+        function cumulative(; indexed=false, ends=false)
+            end_vars = ends ? "<var id=\"e\" type=\"real\">[3/2,3/2]</var><var id=\"f\" type=\"real\">[1,3]</var>" : ""
+            ends_xml = ends ? "<ends>e f</ends>" : ""
+            resource = indexed ? "<machines>m1 m2</machines><conditions startIndex=\"-1\">(le,cap)(le,cap)</conditions>" :
+                "<condition>(le,cap)</condition>"
+            machine_vars = indexed ? "<var id=\"m1\">-1</var><var id=\"m2\">-1..0</var>" : ""
+            parse_instance("""
+                <instance format="XCSP3" type="NCOP">
+                  <variables>
+                    <var id="a" type="real">[0,0]</var><var id="b" type="real">[0,2]</var>
+                    <var id="d" type="real">[3/2,3/2]</var><var id="cap" type="real">[3/4,3/4]</var>
+                    $end_vars$machine_vars
+                  </variables>
+                  <constraints>
+                    <cumulative><origins>a b</origins><lengths>d 1</lengths>$ends_xml<heights>cap cap</heights>
+                      $resource</cumulative>
+                  </constraints>
+                  <objectives><minimize>b</minimize></objectives>
+                </instance>
+                """)
+        end
+        for (indexed, ends, optimum, machine, last_end) in ((false, false, 3//2, nothing, nothing),
+                (false, true, 3//2, nothing, 5//2), (true, false, 0, 0, nothing), (true, true, 0, 0, 1))
+            source = cumulative(; indexed, ends)
+            result = solve_polynomial_real(source; time_limit_sec=60)
+            @test result.status === :optimal && result.optimality_proven
+            @test result.assignment["b"] == result.objective_value == optimum
+            @test get(result.assignment, "m2", nothing) == machine
+            @test get(result.assignment, "f", nothing) == last_end
+            @test verify_polynomial_real_solution(source, result.assignment;
+                objective_value=optimum, require_optimality=true, time_limit_sec=60)
+        end
+        knapsack = parse_instance("""
+            <instance format="XCSP3" type="NCOP">
+              <variables>
+                <var id="x">0..1</var><var id="y">0..2</var><var id="w" type="real">[3/4,3/4]</var>
+                <var id="cap" type="real">[1,1]</var><var id="p" type="real">[0,2]</var>
+              </variables>
+              <constraints>
+                <knapsack><list>x y</list><weights>w 1/2</weights><condition>(le,cap)</condition>
+                  <profits>5/4 1/2</profits><condition>(eq,p)</condition></knapsack>
+              </constraints>
+              <objectives><maximize>p</maximize></objectives>
+            </instance>
+            """)
+        proof = solve_polynomial_real(knapsack; time_limit_sec=60)
+        @test proof.status === :optimal && proof.optimality_proven
+        @test proof.assignment == Dict("x" => 1, "y" => 0, "w" => 3//4, "cap" => 1, "p" => 5//4)
+        @test proof.objective_value == proof.objective_bound == 5//4
+        @test verify_polynomial_real_solution(knapsack, proof.assignment;
+            objective_value=5//4, require_optimality=true, time_limit_sec=60)
+    end
 end
 
 function _polynomial_real_collection_equality(kind, lists, exception, slots, guards, layouts, references)
@@ -3302,11 +3377,46 @@ end
 
 function _polynomial_check_witness(model, run, script, witness; optimization_proposal=false)
     equations = _polynomial_assignment_rows(model, witness.assignment)
+    # A partial solver response cannot be verified; report it without querying.
+    isnothing(equations) && return :unknown
     objective = isnothing(witness.cost) ? "" : _polynomial_bound_row("=", witness.cost)
-    checked = run(script * equations * objective)
+    checked = run(string(script, equations, objective))
     checked.status === :infeasible && !optimization_proposal &&
         error("invalid internal XCSP3 polynomial witness")
     return checked.status
+end
+
+@testitem "XCSP3 polynomial witness checks handle partial solver responses safely" tags=[:real_polynomial] begin
+    begin
+        import z3_jll
+        source = parse_instance("""
+            <instance format="XCSP3" type="NCSP">
+              <variables>
+                <var id="x" type="real">[0,2]</var><var id="y" type="real">[0,2]</var>
+              </variables>
+              <constraints><intension>ge(add(x,y),1)</intension></constraints>
+            </instance>
+            """)
+        prepared = XCSP3._polynomial_model(source; max_variables=10, max_rows=1000)
+        script = XCSP3._polynomial_smtlib(prepared)
+        started = time_ns()
+        calls = Ref(0)
+        run(query; options...) = (calls[] += 1; XCSP3._polynomial_run(query, started, 60, 100000; options...))
+        partial = (; assignment = Dict("x" => 1), cost = nothing)
+        @test XCSP3._polynomial_check_witness(prepared, run, script, partial) === :unknown
+        @test calls[] == 0
+        inexact = (; assignment = Dict("x" => 1, "y" => Inf), cost = nothing)
+        @test XCSP3._polynomial_check_witness(prepared, run, script, inexact) === :unknown
+        @test calls[] == 0
+        solved = solve_polynomial_real(source; time_limit_sec=60)
+        @test solved.status === :feasible
+        witness = (; assignment = solved.assignment, cost = nothing)
+        @test XCSP3._polynomial_check_witness(prepared, run, script, witness) === :feasible
+        @test calls[] == 1
+        wrong = (; assignment = Dict("x" => 0, "y" => 0), cost = nothing)
+        @test_throws ErrorException XCSP3._polynomial_check_witness(prepared, run, script, wrong)
+        @test XCSP3._polynomial_check_witness(prepared, run, script, wrong; optimization_proposal=true) === :infeasible
+    end
 end
 
 function _verify_polynomial_xml_solution(instance, solution, started;
@@ -3383,7 +3493,7 @@ function _prove_polynomial_xml_optimum(model, run, symbols, cost)
     return better.status in (:resource_limit, :time_limit) ? :budget_exceeded : :unverified
 end
 
-function _solve_polynomial_optimization(model, run, script, symbols)
+function _solve_polynomial_optimization(model, run, script::AbstractString, symbols)
     direction = model.minimize ? :minimize : :maximize
     proposal = run(script; symbols, mode=direction)
     proposal_witness, proposal_bound = if proposal.status === :feasible
@@ -3439,6 +3549,29 @@ function _solve_polynomial_optimization(model, run, script, symbols)
 
     limit = _polynomial_open_bound(model, run, witness, bound, symbols)
     return _polynomial_result(limit, witness, limit in (:infimum, :supremum) ? bound : nothing)
+end
+
+@testitem "XCSP3 polynomial optimization accepts any abstract string script" tags=[:real_polynomial] begin
+    begin
+        import z3_jll
+        source = parse_instance("""
+            <instance format="XCSP3" type="NCOP">
+              <variables><var id="x" type="real">[1/2,2]</var></variables>
+              <constraints/>
+              <objectives><minimize>x</minimize></objectives>
+            </instance>
+            """)
+        model = XCSP3._polynomial_model(source; max_variables=10, max_rows=1000)
+        script = XCSP3._polynomial_smtlib(model)
+        started = time_ns()
+        run(query; options...) = XCSP3._polynomial_run(query, started, 60, 100000; options...)
+        symbols = [model.symbols; XCSP3._POLYNOMIAL_COST]
+        abstract_script = SubString(script, firstindex(script), lastindex(script))
+        result = XCSP3._solve_polynomial_optimization(model, run, abstract_script, symbols)
+        @test result.status === :optimal && result.optimality_proven
+        @test result.objective_value == 1//2
+        @test result.assignment["x"] == 1//2
+    end
 end
 
 """

@@ -26,6 +26,8 @@ function _symbolic_domains(variables, layouts, max_variables, max_domain_values)
         values[name] = domain
     end
     for variable in variables
+        variable isa GenericVariable ||
+            throw(ArgumentError("unsupported XCSP3 symbolic variable declaration"))
         id, element = variable.id, variable.element
         _symbolic_atom(id)
         attributes = element.tag == "var" ? ("id", "type", "as") : ("id", "type", "as", "size", "startIndex")
@@ -38,7 +40,9 @@ function _symbolic_domains(variables, layouts, max_variables, max_domain_values)
         source = variable
         if !isnothing(alias)
             target = get(declarations, alias, nothing)
-            !isnothing(target) && target.element.tag == element.tag &&
+            isnothing(target) &&
+                throw(ArgumentError("symbolic alias $id requires an earlier matching declaration"))
+            target.element.tag == element.tag &&
                 !haskey(target.element.attributes, "as") &&
                 isempty(element.children) && isempty(element.text) ||
                 throw(ArgumentError("symbolic alias $id requires an earlier matching declaration"))
@@ -55,7 +59,9 @@ function _symbolic_domains(variables, layouts, max_variables, max_domain_values)
         end
         layout = get(layouts, id, nothing)
         source_layout = get(layouts, source.id, nothing)
-        !isnothing(layout) && !isnothing(source_layout) && layout.dimensions == source_layout.dimensions ||
+        isnothing(layout) && throw(ArgumentError("missing symbolic array layout for $id"))
+        isnothing(source_layout) && throw(ArgumentError("missing symbolic array source layout for $id"))
+        layout.dimensions == source_layout.dimensions ||
             throw(ArgumentError("symbolic array $id requires a matching shape"))
         count = prod(big, layout.dimensions)
         count <= max_variables || throw(ArgumentError("XCSP3 variable budget exceeded"))
@@ -127,7 +133,9 @@ function _source_predicate_scope!(scope, predicate::_LogicalPredicate, domains)
 end
 
 function _symbolic_constraint_element(constraint::CoreConstraint)
-    hasproperty(constraint.arguments, :element) && return constraint.arguments.element
+    if hasproperty(constraint.arguments, :element)
+        return constraint.arguments.element::CoreElement
+    end
     xml = sprint(io -> _write_core_constraint!(io, constraint))
     return _core_element(EzXML.root(_parse_xml(xml)))
 end
@@ -1112,8 +1120,11 @@ end
 
 function _symbolic_collections(children, count, tag, layouts, domains)
     kind = Symbol(tag)
-    collections = [_parsed_scalar_list(child.text, layouts) for child in @view children[1:count]]
-    any(isnothing, collections) && throw(ArgumentError("symbolic comparison requires scalar variable lists"))
+    collections = map(@view children[1:count]) do child
+        list = _parsed_scalar_list(child.text, layouts)
+        isnothing(list) && throw(ArgumentError("symbolic comparison requires scalar variable lists"))
+        return list
+    end
     valid_name(name) = _is_scalar_reference(name) && haskey(domains, name)
     if kind === :set
         all(row -> !isempty(row) && all(valid_name, row), collections) ||
@@ -1311,7 +1322,7 @@ function _symbolic_scope(constraint::CoreConstraint, layouts, values)
         end
         return any(name -> haskey(values, name), body)
     end
-    element = arguments.element
+    element = arguments.element::CoreElement
     if constraint.semantic === :element
         comparison = findfirst(child -> child.tag in ("value", "condition"), element.children)
         if !isnothing(comparison)
@@ -1347,7 +1358,7 @@ function _prepare_source_predicate(constraint, layouts, symbols, domains; max_gr
         controller = _reification(constraint.attributes)
         isnothing(controller) || _require_binary_domain(domains, last(controller))
         children = _SourcePredicate[_prepare_source_predicate(child, layouts, symbols, domains; max_grammar_work, rows_left)
-            for child in constraint.arguments.children]
+            for child::CoreConstraint in constraint.arguments.children]
         return _LogicalPredicate(constraint.semantic, children, controller)
     elseif _symbolic_scope(constraint, layouts, symbols)
         if constraint isa CoreConstraint && constraint.semantic === :intension
@@ -1422,6 +1433,7 @@ _uses_symbols(expression::ExpressionReference, values) = haskey(values, expressi
 _uses_symbols(expression::ExpressionCall, values) = any(arg -> _uses_symbols(arg, values), expression.operands)
 _uses_symbols(name::AbstractString, values) = haskey(values, name)
 _uses_symbols(::Union{Integer,Nothing}, values) = false
+_uses_symbols(::Tuple{Integer,Integer}, values) = false
 _uses_symbols(terms::AbstractVector, values) = any(term -> _uses_symbols(term, values), terms)
 
 function _objective_uses_names(objective, layouts, values)
@@ -1853,4 +1865,8 @@ end
             (:if_then, (red,)), (:if_then_else, (red, numeric)))
         @test_throws ArgumentError solve_symbolic(authored(logic(semantic, invalid...)); max_assignments=0)
     end
+end
+
+@testitem "Integer interval targets have no symbolic references" begin
+    @test !XCSP3._uses_symbols((1, big(3)), Dict("x" => ["a"]))
 end

@@ -496,7 +496,7 @@ function _smt_integer_nvalues(assigned, excluded, increasing, check_time)
 end
 
 function _smt_integer_cardinality(assigned, arguments, scalar, check_time)
-    tracked = scalar.(arguments.values)
+    tracked = map(scalar, arguments.values)
     conditions = String[]
     if all(_is_scalar_reference, arguments.values) && all(_is_scalar_reference, arguments.occurs)
         push!(conditions, _smt_integer_distinct_or_equal(tracked, (), false))
@@ -539,7 +539,7 @@ function _smt_integer_counting(semantic, arguments, scalar, check_time)
     predicate = if semantic === :cardinality
         _smt_integer_cardinality(assigned, arguments, scalar, check_time)
     else
-        total = semantic === :count ? _smt_integer_count(assigned, scalar.(arguments.values), check_time) :
+        total = semantic === :count ? _smt_integer_count(assigned, map(scalar, arguments.values), check_time) :
             _smt_integer_nvalues(assigned, map(scalar, something(arguments.except, ())), increasing, check_time)
         _smt_integer_condition(total, arguments.condition, scalar)
     end
@@ -589,29 +589,101 @@ function _smt_integer_cumulative_profile!(rules, lower, stops, heights, selected
 end
 
 function _smt_integer_cumulative(arguments, scalar, check_time)
-    origins = scalar.(arguments.origins)
-    lengths = scalar.(arguments.lengths)
-    heights = scalar.(arguments.heights)
+    origins = map(scalar, arguments.origins)
+    lengths = map(scalar, arguments.lengths)
+    heights = map(scalar, arguments.heights)
+    # Optional axes are extracted once and narrowed explicitly; every loop below
+    # walks concrete vectors, so no generator or broadcast ever sees a `nothing` axis.
+    length(origins) == length(lengths) == length(heights) ||
+        throw(DimensionMismatch("XCSP3 cumulative requires one length and one height per origin"))
     lower = ["(ite (<= 0 $origin) $origin 0)" for origin in origins]
-    stops = ["(+ $origin $length)" for (origin, length) in zip(origins, lengths)]
-    rules = ["(<= 0 $length)" for length in lengths]
-    if hasproperty(arguments, :ends)
-        append!(rules, ["(= $stop $(scalar(ref)))" for (stop, ref) in zip(stops, arguments.ends)])
+    stops = String[]
+    sizehint!(stops, length(origins))
+    for index in eachindex(origins)
+        push!(stops, "(+ $(origins[index]) $(lengths[index]))")
     end
-    if hasproperty(arguments, :machines)
-        machines = scalar.(arguments.machines)
-        indices = [big(arguments.start_index) + i - 1 for i in eachindex(arguments.conditions)]
-        for machine in machines
-            push!(rules, _smt_integer_interval(machine, first(indices), last(indices)))
+    rules = ["(<= 0 $length)" for length in lengths]
+    ends = get(arguments, :ends, nothing)
+    if !isnothing(ends)
+        length(ends) == length(stops) ||
+            throw(DimensionMismatch("XCSP3 cumulative requires one named end per task"))
+        for index in eachindex(stops)
+            push!(rules, "(= $(stops[index]) $(scalar(ends[index])))")
         end
-        for (index, condition) in zip(indices, arguments.conditions)
-            selected = ["(= $machine $(_smt_integer(index)))" for machine in machines]
-            _smt_integer_cumulative_profile!(rules, lower, stops, heights, selected, condition, scalar, check_time)
+    elseif hasproperty(arguments, :ends)
+        throw(ArgumentError("XCSP3 cumulative ends must be a list of task ends"))
+    end
+    machines = get(arguments, :machines, nothing)
+    if !isnothing(machines)
+        conditions = get(arguments, :conditions, nothing)
+        isnothing(conditions) &&
+            throw(ArgumentError("XCSP3 cumulative requires one condition per indexed resource"))
+        isempty(conditions) &&
+            throw(ArgumentError("XCSP3 cumulative requires at least one indexed resource condition"))
+        start_index = get(arguments, :start_index, 0)
+        symbols = scalar.(machines)
+        indices = [big(start_index) + i - 1 for i in eachindex(conditions)]
+        for symbol in symbols
+            push!(rules, _smt_integer_interval(symbol, first(indices), last(indices)))
         end
+        for position in eachindex(indices)
+            selected = ["(= $symbol $(_smt_integer(indices[position])))" for symbol in symbols]
+            _smt_integer_cumulative_profile!(rules, lower, stops, heights, selected,
+                conditions[position], scalar, check_time)
+        end
+    elseif hasproperty(arguments, :machines)
+        throw(ArgumentError("XCSP3 cumulative machines must be a list of machine variables"))
     else
-        _smt_integer_cumulative_profile!(rules, lower, stops, heights, nothing, arguments.condition, scalar, check_time)
+        condition = get(arguments, :condition, nothing)
+        isnothing(condition) &&
+            throw(ArgumentError("XCSP3 cumulative requires a resource condition"))
+        _smt_integer_cumulative_profile!(rules, lower, stops, heights, nothing, condition, scalar, check_time)
     end
     return _polynomial_connective("and", rules)
+end
+
+@testitem "XCSP3 SMT cumulative builds typed rules for every argument shape" tags=[:integer_smt] begin
+    using XCSP3
+    begin
+        scalar(value) = "s($value)"
+        check_time() = nothing
+        condition = (operator = :le, target = "cap")
+        base = (; origins = ["a", "b"], lengths = [1, 2], heights = ["h1", "h2"])
+        single = XCSP3._smt_integer_cumulative(merge(base, (; condition)), scalar, check_time)
+        @test occursin("(+ s(a) s(1))", single)
+        @test occursin("(+ s(b) s(2))", single)
+        @test occursin("(<= 0 s(1))", single)
+        @test occursin("(<= 0 s(2))", single)
+        with_ends = XCSP3._smt_integer_cumulative(merge(base, (; condition, ends = ["e1", "e2"])), scalar, check_time)
+        @test occursin("(= (+ s(a) s(1)) s(e1))", with_ends)
+        @test occursin("(= (+ s(b) s(2)) s(e2))", with_ends)
+        indexed = XCSP3._smt_integer_cumulative(merge(base, (;
+            machines = ["m1", "m2"], conditions = [condition, condition], start_index = -1)), scalar, check_time)
+        @test occursin("(<= (- 1) s(m1))", indexed)
+        @test occursin("(<= s(m2) 0)", indexed)
+        @test occursin("(= s(m1) (- 1))", indexed)
+        @test occursin("(= s(m2) 0)", indexed)
+        indexed_ends = XCSP3._smt_integer_cumulative(merge(base, (;
+            machines = ["m1", "m2"], conditions = [condition, condition], start_index = -1,
+            ends = ["e1", "e2"])), scalar, check_time)
+        @test occursin("(= (+ s(a) s(1)) s(e1))", indexed_ends)
+        @test occursin("(= s(m2) 0)", indexed_ends)
+        @test_throws DimensionMismatch XCSP3._smt_integer_cumulative(
+            (; origins = ["a", "b"], lengths = [1], heights = ["h1", "h2"], condition), scalar, check_time)
+        @test_throws DimensionMismatch XCSP3._smt_integer_cumulative(
+            (; origins = ["a", "b"], lengths = [1, 2], heights = ["h1"], condition), scalar, check_time)
+        @test_throws DimensionMismatch XCSP3._smt_integer_cumulative(
+            merge(base, (; condition, ends = ["e1"])), scalar, check_time)
+        @test_throws ArgumentError XCSP3._smt_integer_cumulative(
+            merge(base, (; machines = ["m1", "m2"])), scalar, check_time)
+        @test_throws ArgumentError XCSP3._smt_integer_cumulative(
+            merge(base, (; machines = ["m1", "m2"], conditions = [])), scalar, check_time)
+        @test_throws ArgumentError XCSP3._smt_integer_cumulative(base, scalar, check_time)
+        @test_throws ArgumentError XCSP3._smt_integer_cumulative(
+            merge(base, (; condition, ends = nothing)), scalar, check_time)
+        @test_throws ArgumentError XCSP3._smt_integer_cumulative(
+            merge(base, (; machines = nothing, condition)), scalar, check_time)
+    end
 end
 
 function _smt_integer_bin_load(bin, bins, sizes, check_time)

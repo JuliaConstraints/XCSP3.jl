@@ -132,7 +132,8 @@ end
 
 function _solution_selector_ranges(selector, array_id, layout)
     reference = match(r"\A([^\[]+)((?:\[[^\]]*\])+)\z", selector)
-    !isnothing(reference) && reference.captures[1] == array_id ||
+    isnothing(reference) && throw(ArgumentError("invalid domain selector $selector for array $array_id"))
+    reference.captures[1] == array_id ||
         throw(ArgumentError("invalid domain selector $selector for array $array_id"))
     dimensions = collect(eachmatch(r"\[([^\]]*)\]", reference.captures[2]::AbstractString))
     length(dimensions) == length(layout.dimensions) ||
@@ -248,7 +249,10 @@ function _solution_domain_source(variable, variables, position, declarations)
     alias = element.attributes["as"]
     isempty(element.text) && isempty(element.children) ||
         throw(ArgumentError("domain alias $(variable.id) cannot declare its own content"))
-    target, target_position = get(variables, alias, (nothing, 0))
+    declaration_entry = get(variables, alias, nothing)
+    isnothing(declaration_entry) &&
+        throw(ArgumentError("domain alias $(variable.id) requires an earlier matching integer declaration"))
+    target, target_position = declaration_entry
     same_kind = element.tag == "var" ? target isa IntegerVariable :
                 element.tag == "array" && target isa VariableArray
     same_kind |= _is_concrete_generic_integer(target, element.tag)
@@ -750,4 +754,61 @@ end
     @test XCSP3.IntegerVariable("big", [limit]).domain == [limit]
     @test XCSP3.VariableArray("big", [2], Dict("big[1]" => [(limit, limit + 1)]), [limit]).default_domain ==
           [limit]
+end
+
+@testitem "XCSP3 solution selectors keep explicit match and rank invariants" tags=[:solution, :annotations] begin
+    using XCSP3
+
+    @testset "selector ranges resolve against the declared layout" begin
+        layout = (dimensions = [3, 2], starts = [4, 0])
+        @test XCSP3._solution_selector_ranges("v[4..5][0..1]", "v", layout) == [4:5, 0:1]
+        @test XCSP3._solution_selector_ranges("v[6][1]", "v", layout) == [6:6, 1:1]
+        @test XCSP3._solution_selector_ranges("v[][]", "v", layout) == [4:6, 0:1]
+        @test_throws ArgumentError XCSP3._solution_selector_ranges("v", "v", layout)
+        @test_throws ArgumentError XCSP3._solution_selector_ranges("w[4][0]", "v", layout)
+        @test_throws ArgumentError XCSP3._solution_selector_ranges("v[4]", "v", layout)
+        @test_throws ArgumentError XCSP3._solution_selector_ranges("v[4][0][1]", "v", layout)
+        @test_throws ArgumentError XCSP3._solution_selector_ranges("v[7][0]", "v", layout)
+        @test_throws ArgumentError XCSP3._solution_selector_ranges("v[4][2]", "v", layout)
+        @test_throws ArgumentError XCSP3._solution_selector_ranges("v[3][0]", "v", layout)
+    end
+
+    @testset "array domain selectors validate solutions end to end" begin
+        source = """
+        <instance format="XCSP3" type="CSP">
+          <variables>
+            <array id="v" size="[3]" startIndex="4">
+              <domain for="v[4..5]">0..2</domain>
+              <domain for="others">8</domain>
+            </array>
+          </variables>
+          <constraints/>
+        </instance>
+        """
+        instance = parse_instance(source)
+        @test validate_solution(IntegerSolution(:solution, ["v[4]", "v[5]", "v[6]"], [0, 2, 8]); instance)
+        @test_throws ArgumentError validate_solution(IntegerSolution(:solution, ["v[4]"], [7]); instance)
+        @test_throws ArgumentError validate_solution(IntegerSolution(:solution, ["v[6]"], [0]); instance)
+        outside = parse_instance(replace(source, "v[4..5]" => "v[9]"))
+        @test_throws ArgumentError validate_solution(IntegerSolution(:solution, ["v[4]"], [0]); instance = outside)
+    end
+
+    @testset "variable annotations resolve array selectors end to end" begin
+        source = """
+        <instance format="XCSP3" type="CSP">
+          <variables>
+            <array id="v" size="[3]" startIndex="4">
+              <domain for="v[4..5]">0..2</domain>
+              <domain for="others">8</domain>
+            </array>
+          </variables>
+          <constraints/>
+          <annotations><decision>v[4..5] v[6]</decision></annotations>
+        </instance>
+        """
+        instance = parse_instance(source)
+        @test variable_annotations(instance).decision == ["v[4]", "v[5]", "v[6]"]
+        outside = parse_instance(replace(source, "v[4..5] v[6]" => "v[9]"))
+        @test_throws ArgumentError variable_annotations(outside)
+    end
 end

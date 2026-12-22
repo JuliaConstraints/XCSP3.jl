@@ -370,11 +370,30 @@ function _parse_domain(text::AbstractString)
 end
 
 function _parse_array_size(text::AbstractString)
+    # Normalize once: on Julia 1.13, regex captures of annotated inputs iterate
+    # AnnotatedChar, which fails the Char typeassert inside parse(Int, ...).
+    text = convert(String, text)
     dimensions = Int[parse(Int, something(matched.captures[1])) for
                      matched in eachmatch(r"\[(\d+)\]", text)]
     isempty(dimensions) && throw(ArgumentError("invalid XCSP3 array size: $text"))
     any(<=(0), dimensions) && throw(ArgumentError("XCSP3 array dimensions must be positive"))
     return dimensions
+end
+
+@testitem "XCSP3 array sizes parse from annotated and abstract strings" tags=[:parser] begin
+    using XCSP3: _parse_array_size
+
+    @test _parse_array_size("[3]") == [3]
+    @test _parse_array_size("[2][4][6]") == [2, 4, 6]
+    @test _parse_array_size(SubString("xx[3][5]yy", 3:8)) == [3, 5]
+    # Regression: regex captures of AnnotatedString inputs are SubString{AnnotatedString}
+    # whose iteration yields AnnotatedChar, which fails the Char typeassert in parse(Int, ...).
+    annotated = Base.AnnotatedString("[3][7]")
+    @test _parse_array_size(annotated) == [3, 7]
+    @test _parse_array_size(SubString(annotated, firstindex(annotated):lastindex(annotated))) == [3, 7]
+    @test_throws ArgumentError _parse_array_size("3")
+    @test_throws ArgumentError _parse_array_size("[]")
+    @test_throws ArgumentError _parse_array_size("[0]")
 end
 
 function _parse_variable(node::EzXML.Node)

@@ -30,7 +30,10 @@ function _prepare_verifiable_constraint(constraint; max_grammar_work=_DEFAULT_GR
     if constraint.semantic in _LOGICAL_CONSTRAINTS
         prepare_child = isnothing(prepare_logical_child) ?
             child -> _prepare_verifiable_constraint(child; max_grammar_work) : prepare_logical_child
-        arguments = (children = map(prepare_child, arguments.children),)
+        children = get(arguments, :children, nothing)
+        isnothing(children) &&
+            throw(ArgumentError("XCSP3 $(constraint.semantic) verification requires parsed child constraints"))
+        arguments = (children = map(prepare_child, children),)
     elseif prepare_windows !== nothing && constraint.semantic in (:slide, :seqbin)
         arguments = prepare_windows(constraint.semantic, arguments)
     elseif constraint.semantic === :slide
@@ -683,4 +686,20 @@ end
             "if(gt(x,$origin),pow(sub(x,$origin),2),unused)"))
         @test_throws ArgumentError verify_solution(incomplete, optimum; smt_optimality = true, time_limit_sec = 60)
     end
+end
+
+@testitem "XCSP3 logical verification requires parsed children" tags=[:solution, :core] begin
+    using XCSP3
+
+    child = CoreConstraint(nothing, :intension,
+        (expression = parse_expression("eq(x,0)"), wrapped = false))
+    logical = CoreConstraint(nothing, :and, (children = CoreConstraint[child],))
+    prepared = XCSP3._prepare_verifiable_constraint(logical)
+    @test prepared isa CoreConstraint
+    @test prepared.semantic === :and
+    @test length(prepared.arguments.children) == 1
+    @test first(prepared.arguments.children).semantic === :intension
+    malformed = CoreConstraint(nothing, :and,
+        (expression = parse_expression("eq(x,0)"), wrapped = false))
+    @test_throws ArgumentError XCSP3._prepare_verifiable_constraint(malformed)
 end

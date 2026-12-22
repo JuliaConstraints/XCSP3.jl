@@ -88,7 +88,8 @@ end
 _validate_hybrid_cell(::Nothing, width, level) = nothing
 
 function _validate_hybrid_table(arguments)
-    (; list, entries, hybrid) = arguments
+    (; list, entries) = arguments
+    hybrid = get(arguments, :hybrid, nothing)
     hybrid isa Int && 1 <= hybrid <= length(_HYBRID_TYPES) ||
         throw(ArgumentError("invalid hybrid table level"))
     isempty(entries) && throw(ArgumentError("a hybrid table requires at least one tuple"))

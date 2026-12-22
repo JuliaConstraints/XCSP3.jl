@@ -12,8 +12,10 @@ function _sum_operand(token)
     return nothing
 end
 
-_sum_tokens(text, arrays) =
-    _counting_tokens(replace(text, r"([A-Za-z][A-Za-z_0-9]*)\s+\(" => s"\1("), arrays)
+function _sum_tokens(text, arrays)
+    text isa AbstractString || throw(ArgumentError("XCSP3 sum operands require a text list"))
+    return _counting_tokens(replace(text, r"([A-Za-z][A-Za-z_0-9]*)\s+\(" => s"\1("), arrays)
+end
 
 function _sum_coefficients(text, arrays, arity)
     coefficients = _SumOperand[]
@@ -224,4 +226,18 @@ end
         @test_throws error_type validate_core_constraint(
             CoreConstraint(nothing, :sum, merge(arguments, malformed)))
     end
+end
+
+@testitem "XCSP3 sum tokenization requires text operand lists" tags=[:constraints, :sum, :core] begin
+    using XCSP3
+    using XCSP3: _sum_tokens
+
+    layouts = Dict{String,NamedTuple{(:dimensions,:starts),Tuple{Vector{Int},Vector{Int}}}}()
+    @test _sum_tokens("x y", layouts) == ["x", "y"]
+    @test _sum_tokens("add (x,1) y", layouts) == ["add(x,1)", "y"]
+    @test _sum_tokens(SubString("xx x y", 4:6), layouts) == ["x", "y"]
+    layouts["a"] = (dimensions = [2], starts = [0])
+    @test _sum_tokens("a[] x", layouts) == ["a[0]", "a[1]", "x"]
+    @test_throws ArgumentError _sum_tokens(nothing, layouts)
+    @test_throws ArgumentError _sum_tokens(42, layouts)
 end

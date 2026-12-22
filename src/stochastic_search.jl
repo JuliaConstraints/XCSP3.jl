@@ -93,8 +93,10 @@ function _stochastic_declarations(instance, layouts, max_variables)
                 keys(element.attributes)) || throw(ArgumentError("invalid XCSP3 stochastic declaration"))
         alias = get(element.attributes, "as", nothing)
         if !isnothing(alias)
-            prior = get(specifications, alias, nothing)
-            !isnothing(prior) && prior[1] == alias && isempty(element.text) && isempty(element.children) &&
+            haskey(specifications, alias) ||
+                throw(ArgumentError("invalid XCSP3 stochastic alias $id"))
+            prior = specifications[alias]
+            prior[1] == alias && isempty(element.text) && isempty(element.children) &&
                 symbolic == haskey(array ? array_labels : labels, alias) &&
                 (array == (prior[2] isa _SolutionArrayDomains)) ||
                 throw(ArgumentError("invalid XCSP3 stochastic alias $id"))
@@ -172,10 +174,12 @@ function _stochastic_declarations(instance, layouts, max_variables)
 end
 
 function _stochastic_symbolic_logic(constraint)
-    if constraint isa CoreConstraint && constraint.semantic in _LOGICAL_CONSTRAINTS &&
-            hasproperty(constraint.arguments, :children)
-        children = CoreConstraint[_stochastic_symbolic_logic(child) for child in constraint.arguments.children]
-        return CoreConstraint(constraint.id, constraint.semantic, (; children), constraint.attributes)
+    if constraint isa CoreConstraint && constraint.semantic in _LOGICAL_CONSTRAINTS
+        children = get(constraint.arguments, :children, nothing)
+        if !isnothing(children)
+            resolved = CoreConstraint[_stochastic_symbolic_logic(child) for child in children]
+            return CoreConstraint(constraint.id, constraint.semantic, (; children = resolved), constraint.attributes)
+        end
     end
     if constraint isa CoreConstraint && constraint.semantic === :intension &&
             hasproperty(constraint.arguments, :expression)
@@ -195,16 +199,26 @@ function _stochastic_events(instance, source, layouts, domains, labels)
     attributes = _section_attributes(section)
     all(==("threshold"), keys(attributes)) || throw(ArgumentError("invalid XCSP3 stochastic constraints attributes"))
     global_threshold = get(attributes, "threshold", nothing)
-    constraints = isempty(labels) ? _QuantifiedConstraint[] : _SourcePredicate[]
-    thresholds = _RealNumber[]
     references = Set{String}()
     rows_left = Ref(_DEFAULT_RELAXED_ENTRIES)
-    prepare(raw) = if isempty(labels)
-        _weighted_source_hard(raw, layouts, domains, rows_left)
-    else
+    symbolic = isempty(labels) ? nothing : labels
+    constraints, thresholds = _stochastic_event_rows(instance, global_threshold, layouts, domains, symbolic,
+        rows_left, references)
+    isempty(constraints) && throw(ArgumentError("an XCSP3 stochastic instance requires constraints"))
+    if !isnothing(global_threshold)
+        return [constraints], [_stochastic_probability(global_threshold)], references
+    end
+    return [[constraint] for constraint in constraints], thresholds, references
+end
+
+function _stochastic_event_rows(instance, global_threshold, layouts, domains,
+    labels::Dict{String,Vector{String}}, rows_left, references)
+    constraints = _SourcePredicate[]
+    thresholds = _RealNumber[]
+    function prepare(raw)
         normalized = if raw isa ExtensionConstraint
             xml = sprint(io -> _write_instance_constraint!(io, raw))
-            _parse_core_constraint(EzXML.root(_parse_xml(xml; huge=false)), layouts)
+            _parse_core_constraint(EzXML.root(_parse_xml(xml; huge = false)), layouts)
         elseif raw isa Union{IntensionConstraint,RegularConstraint,MDDConstraint}
             CoreConstraint(raw)
         else
@@ -227,26 +241,39 @@ function _stochastic_events(instance, source, layouts, domains, labels)
             attributes = copy(element.attributes)
             delete!(attributes, "threshold")
             bare = CoreElement(element.tag, attributes, element.text, element.children)
-            constraint = if isempty(labels)
-                _weighted_bare(bare, layouts, domains, rows_left)
-            else
-                parsed = _parse_core_constraint(EzXML.root(_parse_xml(_element_xml(bare); huge = false)), layouts)
-                prepare(parsed)
-            end
+            parsed = _parse_core_constraint(EzXML.root(_parse_xml(_element_xml(bare); huge = false)), layouts)
+            constraint = prepare(parsed)
             push!(thresholds, _stochastic_probability(local_threshold))
         end
-        if isempty(labels)
-            _quantified_scope!(references, constraint, domains, identity)
-        else
-            _source_predicate_scope!(references, constraint, domains)
-        end
+        _source_predicate_scope!(references, constraint, domains)
         push!(constraints, constraint)
     end
-    isempty(constraints) && throw(ArgumentError("an XCSP3 stochastic instance requires constraints"))
-    if !isnothing(global_threshold)
-        return [constraints], [_stochastic_probability(global_threshold)], references
+    return constraints, thresholds
+end
+
+function _stochastic_event_rows(instance, global_threshold, layouts, domains, ::Nothing, rows_left, references)
+    constraints = _QuantifiedConstraint[]
+    thresholds = _RealNumber[]
+    for raw in instance.constraints
+        element = _valued_element(raw)
+        local_threshold = isnothing(element) ? nothing : get(element.attributes, "threshold", nothing)
+        if isnothing(local_threshold)
+            isnothing(global_threshold) && instance.type == "SCSP" &&
+                throw(ArgumentError("XCSP3 SCSP requires a global or per-constraint threshold"))
+            constraint = _weighted_source_hard(raw, layouts, domains, rows_left)
+            push!(thresholds, one(_RealNumber))
+        else
+            isnothing(global_threshold) || throw(ArgumentError("XCSP3 cannot mix global and local probability thresholds"))
+            attributes = copy(element.attributes)
+            delete!(attributes, "threshold")
+            bare = CoreElement(element.tag, attributes, element.text, element.children)
+            constraint = _weighted_bare(bare, layouts, domains, rows_left)
+            push!(thresholds, _stochastic_probability(local_threshold))
+        end
+        _quantified_scope!(references, constraint, domains, identity)
+        push!(constraints, constraint)
     end
-    return [[constraint] for constraint in constraints], thresholds, references
+    return constraints, thresholds
 end
 
 function _prepare_stochastic(instance, max_variables; project_unused = true)
@@ -255,7 +282,8 @@ function _prepare_stochastic(instance, max_variables; project_unused = true)
         throw(ArgumentError("invalid XCSP3 stochastic variable budget"))
     source = _instance_metadata(instance, "source")
     stages = _instance_section(source, "stages")
-    !isnothing(stages) && isempty(stages.attributes) &&
+    isnothing(stages) && throw(ArgumentError("missing XCSP3 stages section"))
+    isempty(stages.attributes) &&
         isempty(stages.text) && !isempty(stages.children) && count(c -> c.tag == "stages", source.children) == 1 ||
         throw(ArgumentError("XCSP3 requires one nonempty stages section"))
     layouts = _solution_array_layouts(instance)
@@ -289,7 +317,8 @@ function _prepare_stochastic(instance, max_variables; project_unused = true)
     evaluate = nothing
     minimize = false
     if instance.type == "SCOP"
-        !isnothing(objectives) && length(objectives) == 1 ||
+        isnothing(objectives) && throw(ArgumentError("missing SCOP objective"))
+        length(objectives) == 1 ||
             throw(ArgumentError("finite XCSP3 SCOP expectation requires one scalar objective"))
         objective = only(objectives)
         _objective_uses_names(objective, layouts, labels) &&

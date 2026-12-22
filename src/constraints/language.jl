@@ -105,10 +105,14 @@ function _validate_language_constraint(semantic, arguments; valid_label = value 
             throw(ArgumentError("language transition requires two state names and a valid label"))
     end
     if semantic === :regular
+        start = get(arguments, :start, nothing)
+        isnothing(start) && throw(ArgumentError("regular requires a declared start and declared final states"))
+        final = get(arguments, :final, nothing)
+        isnothing(final) && throw(ArgumentError("regular requires a declared start and declared final states"))
         # With few final states, bounded scans avoid building a temporary set.
-        if length(arguments.final) <= 3
+        if length(final) <= 3
             declared(state) = any(t -> state == t[1] || state == t[3], arguments.transitions)
-            declared(arguments.start) && !isempty(arguments.final) && all(declared, arguments.final) ||
+            declared(start) && !isempty(final) && all(declared, final) ||
                 throw(ArgumentError("regular requires a declared start and declared final states"))
             return nothing
         end
@@ -116,11 +120,15 @@ function _validate_language_constraint(semantic, arguments; valid_label = value 
         for (source, _, destination) in arguments.transitions
             push!(states, source, destination)
         end
-        arguments.start in states && !isempty(arguments.final) &&
-            all(state -> state in states, arguments.final) ||
+        start in states && !isempty(final) &&
+            all(state -> state in states, final) ||
             throw(ArgumentError("regular requires a declared start and declared final states"))
     else
-        _validate_mdd_layers(arguments.transitions, arguments.root, arguments.terminal, length(arguments.list))
+        root = get(arguments, :root, nothing)
+        isnothing(root) && throw(ArgumentError("mdd requires root and terminal states"))
+        terminal = get(arguments, :terminal, nothing)
+        isnothing(terminal) && throw(ArgumentError("mdd requires root and terminal states"))
+        _validate_mdd_layers(arguments.transitions, root, terminal, length(arguments.list))
     end
     return nothing
 end

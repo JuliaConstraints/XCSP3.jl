@@ -144,7 +144,16 @@ function _project_quantified_domains(domains, names, references)
     projected = copy(domains)
     for name in names
         domain = domains[name]
-        (name in references || isempty(domain)) && continue
+        name in references && continue
+        if domain isa _UnboundedSolutionDomain
+            # An unbounded domain with intervals is never empty: project it to
+            # one of its own values, keeping interval-free domains vacuous.
+            isempty(domain.intervals) && continue
+            lower, upper = first(domain.intervals)
+            projected[name] = DomainValue[isnothing(lower) ? (isnothing(upper) ? 0 : upper) : lower]
+            continue
+        end
+        isempty(domain) && continue
         projected[name] = DomainValue[_search_first(domain, false)]
     end
     return projected
@@ -158,7 +167,8 @@ function _prepare_quantified(instance, max_variables; optimization = false, proj
         throw(ArgumentError("invalid XCSP3 quantified variable budget"))
     source = _instance_metadata(instance, "source")
     prefix = _instance_section(source, "quantification")
-    !isnothing(prefix) && isempty(prefix.attributes) && isempty(prefix.text) && !isempty(prefix.children) &&
+    isnothing(prefix) && throw(ArgumentError("missing XCSP3 quantification prefix"))
+    isempty(prefix.attributes) && isempty(prefix.text) && !isempty(prefix.children) &&
         count(child -> child.tag == "quantification", source.children) == 1 ||
         throw(ArgumentError("XCSP3 requires one nonempty quantification prefix"))
     layouts = _solution_array_layouts(instance)
@@ -191,7 +201,9 @@ function _prepare_quantified(instance, max_variables; optimization = false, proj
         restrictions = _QuantifiedConstraint[]
         for id in ids
             positions = get(by_id, id, nothing)
-            !isnothing(positions) && length(positions) == 1 ||
+            !isnothing(positions) ||
+                throw(ArgumentError("unknown or ambiguous XCSP3 quantifier restriction $id"))
+            length(positions) == 1 ||
                 throw(ArgumentError("unknown or ambiguous XCSP3 quantifier restriction $id"))
             index = only(positions)
             issubset(scopes[index], covered) ||
@@ -655,4 +667,49 @@ end
             [leaf("function", "dist(x,y)"), leaf("cost", "missing")])), cost_attrs)
     @test_throws ArgumentError generate_framework_instance("QCSP", prefix(universal, existential);
         variables=[variable("x"), variable("y")], constraints=[missing_cost])
+end
+
+@testitem "XCSP3 quantified projection respects vacuity and unbounded witnesses" tags=[:quantified, :quantified_projection] begin
+    using XCSP3
+
+    finite = Dict{String,XCSP3.Domain}("used" => XCSP3.DomainValue[0, 1],
+        "free" => XCSP3.DomainValue[3, 4], "empty" => XCSP3.DomainValue[])
+    projected = XCSP3._project_quantified_domains(finite, ["used", "free", "empty"], Set(["used"]))
+    @test projected["used"] == XCSP3.DomainValue[0, 1]
+    @test projected["free"] == XCSP3.DomainValue[3]
+    @test isempty(projected["empty"])
+
+    interval(lo, hi) = Tuple{XCSP3._IntegerEndpoint,XCSP3._IntegerEndpoint}[(lo, hi)]
+    witness = Dict{String,Union{XCSP3.Domain,XCSP3._UnboundedSolutionDomain}}(
+        "open" => XCSP3._UnboundedSolutionDomain(interval(nothing, big(5))),
+        "lower" => XCSP3._UnboundedSolutionDomain(interval(big(2), nothing)),
+        "full" => XCSP3._UnboundedSolutionDomain(interval(nothing, nothing)),
+        "vacuous" => XCSP3._UnboundedSolutionDomain(Tuple{XCSP3._IntegerEndpoint,XCSP3._IntegerEndpoint}[]))
+    projected = XCSP3._project_quantified_domains(witness, ["open", "lower", "full", "vacuous"], Set{String}())
+    @test projected["open"] == XCSP3.DomainValue[big(5)]
+    @test projected["lower"] == XCSP3.DomainValue[big(2)]
+    @test projected["full"] == XCSP3.DomainValue[0]
+    @test projected["vacuous"] isa XCSP3._UnboundedSolutionDomain &&
+        isempty(projected["vacuous"].intervals)
+    for name in ("open", "lower", "full")
+        @test XCSP3._solution_domain_contains(witness[name], only(projected[name]))
+    end
+    kept = XCSP3._project_quantified_domains(witness, ["open"], Set(["open"]))
+    @test kept["open"] === witness["open"]
+
+    fixture(prefix, constraints) = parse_instance("""
+        <instance type="QCSP+" format="XCSP3"><variables>
+            <var id="x">0..1</var><var id="y">0..1</var>
+        </variables><constraints>$constraints</constraints><quantification>$prefix</quantification></instance>
+        """)
+    prefix = "<exists><vars>x</vars></exists><forall><vars>y</vars><ctrs>guard</ctrs></forall>"
+    guard = "<intension id=\"guard\">eq(x,y)</intension>"
+    model = fixture(prefix, guard)
+    result = solve_quantified(model; time_limit_sec = 60)
+    @test result.truth === true
+    @test verify_quantified_proof(model, result.proof; time_limit_sec = 60)
+    @test_throws ArgumentError solve_quantified(fixture(replace(prefix, "guard" => "absent"), guard);
+        time_limit_sec = 60)
+    @test_throws ArgumentError solve_quantified(fixture(prefix,
+        guard * "<intension id=\"guard\">ne(x,y)</intension>"); time_limit_sec = 60)
 end

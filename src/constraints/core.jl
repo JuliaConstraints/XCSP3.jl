@@ -7,16 +7,16 @@ struct CoreConstraint{A <: NamedTuple} <: AbstractConstraint
 end
 
 
-function CoreConstraint(id, semantic::Symbol, arguments::NamedTuple)
+function CoreConstraint(id, semantic::Symbol, arguments::NamedTuple{names}) where {names}
     identifier = isnothing(id) ? nothing : String(id)
     attributes = isnothing(identifier) ? Dict{String,String}() : Dict("id" => identifier)
-    if semantic === :extension && hasproperty(arguments, :hybrid)
-        level = arguments.hybrid
+    if semantic === :extension && :hybrid in names
+        level = getfield(arguments, :hybrid)
         level isa Int && 1 <= level <= length(_HYBRID_TYPES) ||
             throw(ArgumentError("invalid hybrid table level"))
         attributes["type"] = _HYBRID_TYPES[level]
     elseif semantic in _COUNTED_SUCCESSOR_CONSTRAINTS &&
-            hasproperty(arguments, :count_loops) && arguments.count_loops === false
+            :count_loops in names && getfield(arguments, :count_loops) === false
         attributes["countLoops"] = "false"
     end
     return CoreConstraint(identifier, semantic, arguments, attributes)
@@ -705,4 +705,41 @@ end
         "<constraints><element><list>x</list></element></constraints>"))) == :element
     @test_throws ArgumentError XCSP3.parse_core_constraints(
         "<constraints><notAConstraint/></constraints>")
+end
+
+@testitem "XCSP3-core constructor keys derived attributes on explicit argument names" tags=[:constraints, :core] begin
+    using XCSP3
+
+    @testset "extension arguments without hybrid keep no type attribute" begin
+        plain = CoreConstraint(nothing, :extension,
+            (; list = ["x", "y"], entries = [(1, 2), (3, 4)], positive = true))
+        @test !haskey(plain.attributes, "type")
+        @test validate_core_constraint(plain)
+        @test occursin("<supports>(1,2)(3,4)</supports>", write_core_constraints([plain]))
+        through_abstract(id, arguments::NamedTuple) = CoreConstraint(id, :extension, arguments)
+        @test through_abstract(nothing,
+            (; list = ["x", "y"], entries = [(1, 2), (3, 4)], positive = true)) == plain
+    end
+
+    @testset "hybrid level derives and validates the type attribute" begin
+        hybrid_args(level) = (; list = ["x", "y"], entries = [(1, 2)], positive = true, hybrid = level)
+        for (level, expected) in ((1, "hybrid-1"), (2, "hybrid-2"))
+            constraint = CoreConstraint("h$level", :extension, hybrid_args(level))
+            @test constraint.attributes["type"] == expected
+            @test constraint.attributes["id"] == "h$level"
+        end
+        for invalid in (0, 3, -1, nothing, "2", 1.0, true)
+            @test_throws ArgumentError CoreConstraint("bad", :extension, hybrid_args(invalid))
+        end
+    end
+
+    @testset "counted successors key countLoops on the argument names" begin
+        counted(id, arguments) = CoreConstraint(id, :n_paths, arguments)
+        @test counted("a", (; list = ["x"], count_loops = false)).attributes["countLoops"] == "false"
+        @test !haskey(counted("b", (; list = ["x"], count_loops = true)).attributes, "countLoops")
+        @test !haskey(counted("c", (; list = ["x"])).attributes, "countLoops")
+        @test !haskey(CoreConstraint("d", :extension, (; list = ["x"], count_loops = false)).attributes, "countLoops")
+        @test !haskey(CoreConstraint("e", :n_paths, (; list = ["x"], hybrid = 2)).attributes, "countLoops")
+        @test !haskey(CoreConstraint("f", :n_paths, (; list = ["x"], hybrid = 2)).attributes, "type")
+    end
 end

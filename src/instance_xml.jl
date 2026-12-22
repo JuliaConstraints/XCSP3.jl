@@ -38,7 +38,9 @@ function _annotation_heuristic(element, layouts, variable_order)
             values = split(attributes["order"])
             !isempty(values) ||
                 throw(ArgumentError("XCSP3 static value heuristic order must contain integers"))
-            append!(order, _parse_integer_literal.(values))
+            for value in values
+                push!(order, _parse_integer_literal(value))
+            end
             allunique(order) || throw(ArgumentError("duplicate XCSP3 static value heuristic entry"))
         end
     elseif tag in ("min", "max")
@@ -129,12 +131,15 @@ function _variable_annotations(instance::Instance; include_output::Bool)
     variables = Dict(variable.id => (variable, position) for (position, variable) in enumerate(instance.variables))
     declarations = _alias_source_declarations(instance)
     array_domains = Dict{String,_SolutionArrayDomains}()
-    heuristic_scopes = (rule.variables for rule in Iterators.flatten((variable_order, value_order)))
-    scopes = Iterators.flatten(((decision, output), heuristic_scopes))
-    for reference in Iterators.flatten(scopes)
+    function check_reference(reference)
         _, domain = _solution_reference_domain(reference, variables, layouts, declarations, array_domains)
         !isnothing(domain) ||
             throw(ArgumentError("XCSP3 variable annotation references an undefined or noninteger variable $reference"))
+    end
+    foreach(check_reference, decision)
+    foreach(check_reference, output)
+    for rules in (variable_order, value_order), rule in rules
+        foreach(check_reference, rule.variables)
     end
     return (; decision, output, variable_order, value_order, last_conflict)
 end
@@ -740,8 +745,14 @@ function _write_instance_constraint!(io, constraint::ExtensionConstraint)
     positive = isempty(constraint.conflicts)
     raw = positive ? constraint.supports : constraint.conflicts
     entries = length(list) == 1 ? raw : [Tuple(_instance_table_cell(cell) for cell in row) for row in raw]
-    id = isempty(constraint.id) ? nothing : constraint.id
-    _write_core_constraint!(io, CoreConstraint(id, :extension, (; list, entries, positive)))
+    arguments = (; list, entries, positive)
+    _validate_extension_table(arguments)
+    print(io, "  <extension")
+    isempty(constraint.id) || print(io, " id=\"", _xml_attribute_escape(constraint.id), "\"")
+    println(io, ">")
+    _write_extension_table!(io, arguments)
+    println(io, "  </extension>")
+    return nothing
 end
 
 function _write_instance_objective!(io, objective::Union{MinimizeObjective,MaximizeObjective}, validate)
@@ -1199,5 +1210,17 @@ end
             @test length(replayed.constraints) == 2
             @test replayed.constraints[2].id == "added"
         end
+    end
+end
+
+@testitem "Extension XML agrees with core serialization" begin
+    for id in ("", "a&b")
+        list = ["x", "y"]
+        table = ExtensionConstraint(; id, list, supports = [[0, 1]])
+        core = XCSP3.CoreConstraint(isempty(id) ? nothing : id, :extension,
+            (; list, entries = [(0, 1)], positive = true))
+        xml = sprint(XCSP3._write_instance_constraint!, table)
+        @test xml == sprint(XCSP3._write_core_constraint!, core)
+        @test isempty(id) || occursin("a&amp;b", xml)
     end
 end

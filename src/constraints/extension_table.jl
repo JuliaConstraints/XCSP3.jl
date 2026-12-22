@@ -160,14 +160,14 @@ function _unary_table_bounds(entry)
     return entry
 end
 
-function _table_row_precedes(left, right)
+function _table_row_precedes(left::Union{Tuple,AbstractVector}, right::Union{Tuple,AbstractVector})
     for (a, b) in zip(left, right)
         a == b || return a < b
     end
     return false
 end
 
-function _validate_extension_table(arguments)
+function _validate_extension_table(arguments::NamedTuple)
     n = length(arguments.list)
     n > 0 && all(_is_scalar_reference, arguments.list) ||
         throw(ArgumentError("extension table requires scalar variable references"))
@@ -236,10 +236,10 @@ function _ordinary_table_text(entries)
     return String(take!(buffer))
 end
 
-function _write_extension_table!(io, arguments)
+function _write_extension_table!(io, arguments::NamedTuple)
     _write_child!(io, "list", _token_list(arguments.list); id = get(arguments, :list_id, nothing))
     text = if hasproperty(arguments, :hybrid)
-        join(("(" * join(_hybrid_cell_text.(row), ',') * ")" for row in arguments.entries))
+        join((string('(', join(_hybrid_cell_text.(row), ','), ')') for row in arguments.entries))
     elseif length(arguments.list) == 1
         join((_unary_table_text(entry) for entry in arguments.entries), ' ')
     else
@@ -265,7 +265,7 @@ const _table_scratch = Base.OncePerTask{_TableScratch}() do
     _TableScratch(Int[], false)
 end
 
-function _matches_table(arguments, values)
+function _matches_table(arguments::NamedTuple, values::AbstractVector{<:Integer})
     if hasproperty(arguments, :hybrid)
         value_at(column) = values[column]
         return any(row -> all(pair -> _hybrid_matches(first(pair), last(pair), value_at),
@@ -432,4 +432,61 @@ end
     """))
     @test occursin("type=\"hybrid-2\"", write_core_constraints([hybrid]))
     @test satisfies_extension(hybrid, Dict("x" => 1, "y" => 1))
+end
+
+@testitem "XCSP3 extension table arguments keep their duck-typed invariants" tags=[:constraints, :extension, :core] begin
+    using XCSP3
+
+    @testset "loosely typed user-constructed arguments" begin
+        loose = CoreConstraint(nothing, :extension,
+            (list = Any["x", "y"], positive = true, entries = Any[Any[1, 2], Any[3, 4]]))
+        @test validate_core_constraint(loose)
+        @test satisfies_extension(loose, Dict("x" => 1, "y" => 2))
+        @test !satisfies_extension(loose, Dict("x" => 1, "y" => 3))
+        @test occursin("(1,2)(3,4)", write_core_constraints([loose]))
+
+        tupled = CoreConstraint(nothing, :extension,
+            (list = ["x", "y"], positive = false, entries = ((1, 2), (3, 4))))
+        @test validate_core_constraint(tupled)
+        @test !satisfies_extension(tupled, Dict("x" => 1, "y" => 2))
+        @test satisfies_extension(tupled, Dict("x" => 9, "y" => 9))
+        @test occursin("(1,2)(3,4)", write_core_constraints([tupled]))
+
+        unary = CoreConstraint(nothing, :extension,
+            (list = ["x"], positive = true, entries = Any[1, (2, 3)]))
+        @test validate_core_constraint(unary)
+        @test satisfies_extension(unary, Dict("x" => 1))
+        @test satisfies_extension(unary, Dict("x" => 3))
+        @test !satisfies_extension(unary, Dict("x" => 4))
+        @test occursin("1 2..3", write_core_constraints([unary]))
+    end
+
+    @testset "widened integer assignments and row precedence" begin
+        huge = big(typemax(Int)) + 7
+        mixed = CoreConstraint(nothing, :extension,
+            (list = ["x", "y"], positive = true, entries = [[1, huge]]))
+        @test validate_core_constraint(mixed)
+        @test satisfies_extension(mixed, Dict("x" => 1, "y" => huge))
+        @test satisfies_extension(mixed, Dict("x" => big(1), "y" => huge))
+        @test !satisfies_extension(mixed, Dict("x" => 1, "y" => big(2)))
+
+        @test XCSP3._table_row_precedes((1, 2), (1, 3))
+        @test XCSP3._table_row_precedes([1, 2], [2, 0])
+        @test !XCSP3._table_row_precedes((1, 2), (1, 2))
+        @test !XCSP3._table_row_precedes([2, 0], [1, 9])
+    end
+
+    @testset "hybrid tables round-trip from reconstructed arguments" begin
+        hybrid = only(parse_core_constraints("""
+        <constraints><extension type="hybrid-2"><list>x y</list>
+        <supports>(* ,%0)</supports></extension></constraints>
+        """))
+        rebuilt = CoreConstraint(nothing, :extension, hybrid.arguments)
+        @test rebuilt == hybrid
+        xml = write_core_constraints([rebuilt])
+        @test occursin("(*,%0)", xml)
+        @test only(parse_core_constraints(xml)) == hybrid
+        @test satisfies_extension(rebuilt, Dict("x" => 1, "y" => 1))
+        @test !satisfies_extension(rebuilt, Dict("x" => 1, "y" => 2))
+    end
 end
