@@ -55,7 +55,7 @@ end
 
     malformed = XCSP3CPE.XCSP3Instantiation(2; list=XCSP3CPE.XCSP3Positions([1, 2]), values=[8])
     @test_throws DimensionMismatch MOI.add_constraint(model, MOI.VectorOfVariables([x, y]), malformed)
-    inexact = XCSP3CPE.XCSP3Instantiation(2; list=XCSP3CPE.XCSP3Positions([1, 2]), values=[1, 2^53 + 1])
+    inexact = XCSP3CPE.XCSP3Instantiation(2; list=XCSP3CPE.XCSP3Positions([1, 2]), values=[1, Int64(2)^53 + 1])
     @test_throws ArgumentError MOI.add_constraint(model, MOI.VectorOfVariables([x, y]), inexact)
     shifted = MOIU.vectorize([F([MOI.ScalarAffineTerm(1.0, x)], -2.0^53)])
     unit_target = XCSP3CPE.XCSP3Instantiation(1; list=XCSP3CPE.XCSP3Positions([1]), values=[1])
@@ -151,7 +151,7 @@ end
     MOI.delete(model, index)
     @test isempty(counts()) && isempty(domains())
 
-    inexact = XCSP3CPE.XCSP3Cardinality(2; values=XCSP3CPE.XCSP3Constants([3, 2^53 + 1]), occurs=XCSP3CPE.XCSP3Constants([1, 0]))
+    inexact = XCSP3CPE.XCSP3Cardinality(2; values=XCSP3CPE.XCSP3Constants([3, Int64(2)^53 + 1]), occurs=XCSP3CPE.XCSP3Constants([1, 0]))
     @test_throws ArgumentError MOI.add_constraint(model, MOI.VectorOfVariables(vars[1:2]), inexact)
     @test isempty(counts()) && isempty(domains())
     ranges = XCSP3CPE.XCSP3Cardinality(2; values, occurs=XCSP3CPE.XCSP3Constants(Any[0:1, 2:2]))
@@ -167,7 +167,7 @@ end
     MOI.delete(model, index)
     @test !MOI.is_valid(backend, auxiliary) && !MOI.is_valid(backend, bound)
     @test isempty(counts()) && isempty(domains())
-    inexact_range = (2^53 + 1):(2^53 + 2)
+    inexact_range = (Int64(2)^53 + 1):(Int64(2)^53 + 2)
     malformed = XCSP3CPE.XCSP3Cardinality(2; values, occurs=XCSP3CPE.XCSP3Constants([0:1, inexact_range]))
     @test_throws ArgumentError MOI.add_constraint(model, MOI.VectorOfVariables(vars[1:2]), malformed)
     @test MOI.get(backend, MOI.NumberOfVariables()) == 4 && isempty(counts())
@@ -221,7 +221,7 @@ end
     child = only(MOI.get(backend, MOI.ListOfConstraintIndices{A,S}()))
     @test size(MOI.get(backend, MOI.ConstraintSet(), child).table) == (0, 2)
     MOI.delete(model, index)
-    inexact = XCSP3CPE.XCSP3Extension(3; list, tuples=[(1, 2, 2^53 + 1)])
+    inexact = XCSP3CPE.XCSP3Extension(3; list, tuples=[(1, 2, Int64(2)^53 + 1)])
     malformed = XCSP3CPE.XCSP3Extension(3; list, tuples=[(1, 2)])
     @test_throws ArgumentError MOI.add_constraint(model, F(vars), inexact)
     @test_throws DimensionMismatch MOI.add_constraint(model, F(vars), malformed)
@@ -297,7 +297,7 @@ end
         @test isempty(cells())
         MOI.delete(model, index)
     end
-    inexact = XCSP3CPE.XCSP3Extension(2; list, tuples=[(star, 1, 2^53 + 1)])
+    inexact = XCSP3CPE.XCSP3Extension(2; list, tuples=[(star, 1, Int64(2)^53 + 1)])
     @test_throws ArgumentError MOI.add_constraint(model, f, inexact)
     @test MOI.get(backend, MOI.NumberOfVariables()) == 2
 end
@@ -511,7 +511,7 @@ end
     MOI.delete(model, index)
     @test isempty(equalities())
 
-    inexact = XCSP3CPE.XCSP3Instantiation(2; list=XCSP3CPE.XCSP3Positions([1, 2]), values=[star, 2^53 + 1])
+    inexact = XCSP3CPE.XCSP3Instantiation(2; list=XCSP3CPE.XCSP3Positions([1, 2]), values=[star, Int64(2)^53 + 1])
     @test_throws ArgumentError MOI.add_constraint(model, MOI.VectorOfVariables([x, y]), inexact)
     @test isempty(equalities())
 

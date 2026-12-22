@@ -66,7 +66,7 @@ function _xcsp_affine_terms(coefficients, values, choices; scale = 1)
         excursion = div(weight * (big(last(domain)) - origin), scale)
         lower += min(excursion, 0)
         upper += max(excursion, 0)
-        upper - lower < 2^53 || return nothing
+        upper - lower < Int64(2)^53 || return nothing
         for (value, indicator) in zip(domain, choices[name])
             delta = big(value) - origin
             offset = iszero(remainder) ? coefficient * delta : div(weight * delta, scale)
@@ -225,13 +225,14 @@ function _xcsp_lexicographic_blocks!(model, objective, choices, layouts)
     end
 
     partitions = UnitRange{Int}[]
-    start = width_product = 1
+    start = 1
+    width_product = Int64(1)
     for (position, (name, _)) in enumerate(slots)
         width = length(choices[name])
-        if width_product > div(2^53, width)
+        if width_product > div(Int64(2)^53, width)
             push!(partitions, start:(position - 1))
             start = position
-            width_product = 1
+            width_product = Int64(1)
         end
         width_product *= width
     end
@@ -245,8 +246,8 @@ end
 
 function _xcsp_rank_block(slots, choices)
     terms = MOI.ScalarAffineTerm{Float64}[]
-    digits = Tuple{String, Bool, Int, Int}[]
-    radix = 1
+    digits = Tuple{String, Bool, Int64, Int}[]
+    radix = Int64(1)
     for (name, descending) in Iterators.reverse(slots)
         indicators = choices[name]
         width = length(indicators)

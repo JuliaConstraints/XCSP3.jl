@@ -21,7 +21,7 @@ function _moi_integer_comparison!(model, terms, operator, rhs, lower, upper)
             return _moi_integer_comparison!(model, terms, "<=", rhs - 1, lower, upper)
         end
         high, low = upper - rhs + 1, rhs + 1 - lower
-        max(high, low, abs(rhs - 1), abs(rhs + 1 - low)) < 2^53 || return false
+        max(high, low, abs(rhs - 1), abs(rhs + 1 - low)) < Int64(2)^53 || return false
         upper_branch = MOI.add_constrained_variable(model, MOI.ZeroOne())[1]
         _moi_linear!(model, [terms; _moi_term(-high, upper_branch)], 0, MOI.LessThan(Float64(rhs - 1)))
         _moi_linear!(model, [terms; _moi_term(-low, upper_branch)], 0, MOI.GreaterThan(Float64(rhs + 1 - low)))
@@ -34,7 +34,7 @@ function _moi_integer_comparison!(model, terms, operator, rhs, lower, upper)
         _moi_linear!(model, MOI.ScalarAffineTerm{Float64}[], 0, MOI.EqualTo(1.0))
         return true
     end
-    abs(rhs) < 2^53 || return false
+    abs(rhs) < Int64(2)^53 || return false
     value = Float64(rhs)
     set = operator == "==" ? MOI.EqualTo(value) :
         operator == "<=" ? MOI.LessThan(value) : MOI.GreaterThan(value)

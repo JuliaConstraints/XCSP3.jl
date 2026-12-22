@@ -54,3 +54,13 @@
         end
     end
 end
+
+@testset "Lexicographic weights beyond the 32-bit range" begin
+    ext = Base.get_extension(XCSP3, :XCSP3MOIExt)
+    slots = [("x$i", false) for i in 1:34]
+    choices = Dict(name => [MOI.VariableIndex(2i - 1), MOI.VariableIndex(2i)]
+        for (i, (name, _)) in enumerate(slots))
+    block = ext._xcsp_rank_block(slots, choices)
+    @test maximum(t.coefficient for t in block.terms) == 2.0^33
+    @test block.score(Dict(name => 2 for (name, _) in slots)) == Int64(2)^34 - 1
+end

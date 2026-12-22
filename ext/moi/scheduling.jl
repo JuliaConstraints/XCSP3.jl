@@ -174,7 +174,7 @@ function _xcsp_sum_views(constraint, values, choices; model=nothing)
         lo, hi = extrema(column)
         lower += lo - origin
         upper += hi - origin
-        upper - lower < 2^53 || return nothing
+        upper - lower < Int64(2)^53 || return nothing
         append!(terms, (_moi_term(value - origin, indicator)
             for (value, indicator) in zip(column, choices[name]) if value != origin))
     end
@@ -183,7 +183,7 @@ function _xcsp_sum_views(constraint, values, choices; model=nothing)
         lower += min(0, weight)
         upper += max(0, weight)
     end
-    upper - lower < 2^53 || return nothing
+    upper - lower < Int64(2)^53 || return nothing
     for (a, b, weight) in products
         z = first(MOI.add_constrained_variable(model, MOI.ZeroOne()))
         _moi_linear!(model, [_moi_term(1,z), _moi_term(-1,a)], 0, MOI.LessThan(0.0))
