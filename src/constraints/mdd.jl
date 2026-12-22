@@ -19,8 +19,6 @@ XML Structure:
         (n4,0,t)(n4,1,t)
         (n5,0,t)(n5,1,t)
     </transitions>
-    <root> r </root>
-    <terminal> t </terminal>
 </mdd>
 ```
 
@@ -30,6 +28,8 @@ The constraint defines a Multi-valued Decision Diagram (MDD) where:
 - terminal: ending node of the MDD
 
 Each path from root to terminal represents a valid assignment to the variables.
+The XML form infers the root and terminal from the transitions. The Julia
+constructor accepts them explicitly.
 
 Example:
 ```julia
@@ -53,6 +53,16 @@ struct MDDConstraint{T} <: AbstractConstraint
     transitions::Vector{Tuple{String, Int, String}}  # (source_node, value, destination_node)
     root::String  # Root node
     terminal::String  # Terminal node
+
+    function MDDConstraint{T}(
+            id::String,
+            variables::Vector{T},
+            transitions::Vector{Tuple{String, Int, String}},
+            root::String,
+            terminal::String,
+        ) where {T}
+        return new{T}(id, variables, transitions, root, terminal)
+    end
 end
 
 """
@@ -63,22 +73,17 @@ Validates that the MDD definition follows XCSP3 specifications:
 - All values in transitions must be integers
 - Root node must exist as a source node in transitions
 - Terminal node must exist as a destination node in transitions
-- Each node level must have consistent variable domains
+- Every nonterminal destination must itself have outgoing transitions
 """
 function validate_mdd(
         transitions::Vector{Tuple{String, Int, String}}, root::String, terminal::String,)
     # Collect all nodes and their roles
     source_nodes = Set{String}()
     dest_nodes = Set{String}()
-    node_values = Dict{String, Set{Int}}()  # Values leaving each node
 
     for (src, val, dst) in transitions
         push!(source_nodes, src)
         push!(dest_nodes, dst)
-        if !haskey(node_values, src)
-            node_values[src] = Set{Int}()
-        end
-        push!(node_values[src], val)
     end
 
     # Validate root node
@@ -89,46 +94,26 @@ function validate_mdd(
     @assert terminal in dest_nodes "Terminal node '$terminal' not found as a destination in transitions"
     @assert !(terminal in source_nodes) "Terminal node '$terminal' cannot be a source node"
 
-    # Validate node levels have consistent domains
-    # Each node at the same level should have the same set of possible values
-    level_nodes = Dict{Int, Set{String}}()
-    level_values = Dict{Int, Set{Int}}()
-
-    # Start with root at level 0
-    level_nodes[0] = Set([root])
-    current_level = 0
-
-    while !isempty(level_nodes[current_level])
-        next_nodes = Set{String}()
-        level_values[current_level] = Set{Int}()
-
-        # Collect all values and destinations for current level
-        for node in level_nodes[current_level]
-            if haskey(node_values, node)
-                union!(level_values[current_level], node_values[node])
-                for (src, val, dst) in transitions
-                    if src == node && dst != terminal
-                        push!(next_nodes, dst)
-                    end
-                end
-            end
-        end
-
-        # Validate consistent values at this level
-        for node in level_nodes[current_level]
-            if haskey(node_values, node)
-                @assert node_values[node]==level_values[current_level] "Node '$node' has inconsistent values with other nodes at same level"
-            end
-        end
-
-        # Set up next level
-        if !isempty(next_nodes)
-            current_level += 1
-            level_nodes[current_level] = next_nodes
-        else
-            break
+    # Reduced MDD nodes at one level may expose different labels. Requiring identical outgoing
+    # value sets rejects valid diagrams, so validation only checks that every nonterminal
+    # destination can continue and that every declared source is reachable from the root.
+    for destination in dest_nodes
+        destination == terminal && continue
+        @assert destination in source_nodes "Node '$destination' has no outgoing transition"
+    end
+    reachable = Set([root])
+    frontier = [root]
+    while !isempty(frontier)
+        source = pop!(frontier)
+        for (src, _, destination) in transitions
+            src == source || continue
+            destination in reachable && continue
+            push!(reachable, destination)
+            destination != terminal && push!(frontier, destination)
         end
     end
+    @assert terminal in reachable "Terminal node '$terminal' is unreachable from root '$root'"
+    @assert all(source -> source in reachable, source_nodes) "MDD contains unreachable nodes"
 end
 
 # Constructor with proper type parameters
@@ -259,13 +244,24 @@ end
         terminal = "invalid",  # Invalid terminal node
     )
 
-    @test_throws AssertionError MDDConstraint(
+    # Reduced nodes at the same level may expose distinct labels.
+    @test MDDConstraint(
         variables = ["x", "y"],
         transitions = [
             ("r", 0, "n1"),
             ("r", 1, "n2"),
             ("n1", 0, "t"),
-            ("n2", 2, "t"),  # Inconsistent values at same level
+            ("n2", 2, "t"),
+        ],
+        root = "r",
+        terminal = "t",
+    ) isa MDDConstraint
+
+    @test_throws AssertionError MDDConstraint(
+        variables = ["x", "y"],
+        transitions = [
+            ("r", 0, "n1"),
+            ("r", 1, "t"),
         ],
         root = "r",
         terminal = "t",

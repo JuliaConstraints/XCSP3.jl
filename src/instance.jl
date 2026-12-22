@@ -58,7 +58,11 @@ function Instance(;
         constraints::Vector{<:AbstractConstraint} = AbstractConstraint[],
         objectives::Union{Vector{<:AbstractObjective}, Nothing} = nothing,
         annotations::Union{Dict{String, Any}, Nothing} = nothing,)
-    Instance(format, type, variables, constraints, objectives, annotations)
+    converted_variables = AbstractVariable[variables...]
+    converted_constraints = AbstractConstraint[constraints...]
+    converted_objectives = isnothing(objectives) ? nothing : AbstractObjective[objectives...]
+    return Instance(format, type, converted_variables, converted_constraints,
+        converted_objectives, annotations)
 end
 
 # Convenience constructor for creating an instance with variables only
